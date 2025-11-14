@@ -1,0 +1,3 @@
+编译sample_hnr方法：
+1.修改sample/型号/common/sdk_module_init.h头文件中的宏定义INIT_PQP为1
+2.到hnr文件夹下编译sample_hnr

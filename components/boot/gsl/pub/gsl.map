@@ -1,0 +1,703 @@
+Archive member included to satisfy reference by file (symbol)
+
+drivers/libdrv.a(key_ctrl.o)  boot/checkup.o (kc_slot_unlock)
+drivers/libdrv.a(usb3_prot.o)
+                              boot/main.o (self_usb_check)
+drivers/libdrv.a(usb3_drv.o)  drivers/libdrv.a(usb3_prot.o) (usb_poll)
+drivers/libdrv.a(usb3_intr.o)
+                              drivers/libdrv.a(usb3_drv.o) (usb3_init_eventbuf)
+drivers/libdrv.a(usb3_pcd.o)  drivers/libdrv.a(usb3_prot.o) (usb3_ep_start_transfer)
+drivers/libdrv.a(usb3_pcd_intr.o)
+                              drivers/libdrv.a(usb3_intr.o) (usb3_handle_ep_intr)
+
+There are no discarded input sections
+
+Memory Configuration
+
+Name             Origin             Length             Attributes
+*default*        0x0000000000000000 0xffffffffffffffff
+
+Linker script and memory map
+
+LOAD boot/checkup.o
+LOAD boot/start.o
+                0x0000000004012240                . = 0x4012240
+                0x0000000004012240                . = ALIGN (0x8)
+
+.text           0x0000000004012240     0xcee8
+                0x0000000004012240                __text_start = .
+ boot/start.o(.text)
+ .text          0x0000000004012240      0x3d0 boot/start.o
+                0x0000000004012240                _start
+                0x000000000401245c                _secure_failure_process
+ drivers/common/malloc.o(.text)
+ .text          0x0000000004012610      0x1d4 drivers/common/malloc.o
+                0x0000000004012610                malloc_init
+                0x0000000004012700                malloc
+                0x000000000401277c                free
+ drivers/common/lib.o(.text)
+ .text          0x00000000040127e4      0x18c drivers/common/lib.o
+                0x00000000040127e4                strlen
+                0x0000000004012800                memcmp
+                0x0000000004012830                debug_info
+                0x0000000004012834                strncmp
+                0x000000000401286c                strcmp
+                0x0000000004012894                memset
+                0x0000000004012904                memcpy
+ drivers/common/timer.o(.text)
+ .text          0x0000000004012970      0x1bc drivers/common/timer.o
+                0x0000000004012970                timer_init
+                0x0000000004012994                timer_deinit
+                0x00000000040129a4                timer_get_val
+                0x00000000040129b8                timer_get_divider
+                0x00000000040129c0                get_timer_masked
+                0x0000000004012a04                get_timer
+                0x0000000004012a1c                reset_timer_masked
+                0x0000000004012a40                timer_start
+                0x0000000004012a6c                __udelay
+                0x0000000004012ad4                udelay
+                0x0000000004012b04                mdelay
+ drivers/otp/otp.o(.text)
+ .text          0x0000000004012b2c      0x290 drivers/otp/otp.o
+                0x0000000004012b2c                is_tee_enable
+                0x0000000004012b50                get_tee_owner
+                0x0000000004012b64                is_backup_image_enable
+                0x0000000004012b84                is_bload_dec_en_enable
+                0x0000000004012ba4                is_secure_boot_en_enable
+                0x0000000004012bc8                is_double_sign_en_enable
+                0x0000000004012bec                is_func_jtag_enable
+                0x0000000004012c10                is_boot_info_lv_debug_enable
+                0x0000000004012c34                is_scs_dbg_enable
+                0x0000000004012c54                get_oem_msid
+                0x0000000004012c64                get_oem_version
+                0x0000000004012c74                get_tee_msid
+                0x0000000004012c84                read_otp_user_rev
+                0x0000000004012d4c                get_tee_sec_version
+ drivers/ddr_init/ddr_training_custom.o(.text)
+ .text          0x0000000004012dbc      0x6b0 drivers/ddr_init/ddr_training_custom.o
+                0x0000000004013014                ddr_cmd_prepare_copy
+                0x0000000004013018                ddr_cmd_site_save
+                0x000000000401301c                ddr_cmd_site_restore
+                0x0000000004013020                ddr_boot_cmd_save
+                0x0000000004013148                ddr_boot_cmd_restore
+                0x00000000040131ac                ddr_hw_training_init
+                0x00000000040133f8                ddr_retrain_anti_aging_enable
+                0x0000000004013414                ddr_dmc_auto_power_down_cfg
+                0x0000000004013450                ddr_set_rdqbdl_def_val
+ drivers/ddr_init/ddr_training_ctl.o(.text)
+ .text          0x000000000401346c      0x27c drivers/ddr_init/ddr_training_ctl.o
+                0x000000000401346c                ddr_training_boot_func
+                0x0000000004013574                ddr_sw_training_func
+                0x000000000401367c                ddr_pcode_training_func
+                0x0000000004013684                ddr_hw_training_func
+                0x00000000040136d8                ddr_sw_training_if
+                0x00000000040136dc                ddr_hw_training_if
+                0x00000000040136e0                ddr_pcode_training_if
+ drivers/ddr_init/init_regs.o(.text)
+ .text          0x00000000040136e8      0x1c4 drivers/ddr_init/init_regs.o
+                0x000000000401378c                init_registers
+ drivers/ddr_init/ddr_training_impl.o(.text)
+ .text          0x00000000040138ac     0x26f4 drivers/ddr_init/ddr_training_impl.o
+                0x0000000004013aac                ddrtr_copy_data
+                0x0000000004013ad0                ddrtr_set_data
+                0x0000000004013af0                ddr_training_cfg_init
+                0x0000000004013cf8                ddr_training_hw_item_cfg
+                0x0000000004013d4c                ddr_training_delay
+                0x0000000004013d84                ddr_training_stat
+                0x0000000004013e04                ddr_training_check_bypass
+                0x0000000004013e14                ddr_training_switch_axi
+                0x0000000004013ec4                ddr_training_ctrl_easr
+                0x0000000004013fc0                ddr_training_save_timing
+                0x0000000004014028                ddr_training_restore_timing
+                0x0000000004014084                ddr_sref_cfg
+                0x00000000040140e4                ddr_sref_cfg_restore
+                0x000000000401412c                ddr_phy_cfg_update
+                0x00000000040148b4                ddr_training_all
+                0x0000000004014b70                ddr_training_restore_reg
+                0x0000000004014c18                ddr_training_save_reg
+                0x0000000004014d40                ddr_mpr_check
+                0x0000000004014d48                ddr_training_break_point
+                0x0000000004014d4c                ddr_dataeye_deskew
+                0x000000000401534c                ddr_dataeye_training
+                0x00000000040153f0                ddr_dataeye_training_func
+                0x00000000040154a0                ddr_hw_training_process
+                0x0000000004015698                ddr_hw_dataeye_read
+                0x000000000401573c                ddr_ck_cfg
+                0x0000000004015770                ddr_hw_training_by_phy
+                0x0000000004015ec8                ddr_hw_training
+                0x0000000004015f98                ddr_vref_training_func
+ drivers/ddr_init/ddr_training_boot.o(.text)
+ .text          0x0000000004015fa0       0x1c drivers/ddr_init/ddr_training_boot.o
+                0x0000000004015fa0                ddr_result_data_save
+                0x0000000004015fa4                ddr_lpca_data_save
+                0x0000000004015fa8                ddr_ddrt_get_test_addr
+                0x0000000004015fb0                ddr_training_error
+                0x0000000004015fb4                ddr_training_suc
+                0x0000000004015fb8                ddr_training_start
+ drivers/ddr_init/ddr_training_console.o(.text)
+ .text          0x0000000004015fbc        0x8 drivers/ddr_init/ddr_training_console.o
+                0x0000000004015fbc                ddr_training_console_if
+ drivers/ddr_init/ddr_ddrt_training.o(.text)
+ .text          0x0000000004015fc4      0x2fc drivers/ddr_init/ddr_ddrt_training.o
+                0x0000000004015fc4                ddr_ddrt_init
+                0x0000000004016108                ddr_ddrt_test
+                0x0000000004016248                ddr_ddrt_check
+ drivers/ddr_init/ddr_gate_training.o(.text)
+ .text          0x00000000040162c0        0x8 drivers/ddr_init/ddr_gate_training.o
+                0x00000000040162c0                ddr_gating_func
+ drivers/ddr_init/ddr_lpca_training.o(.text)
+ .text          0x00000000040162c8        0x8 drivers/ddr_init/ddr_lpca_training.o
+                0x00000000040162c8                ddr_lpca_training_func
+ drivers/ddr_init/ddr_mpr_training.o(.text)
+ .text          0x00000000040162d0        0x8 drivers/ddr_init/ddr_mpr_training.o
+                0x00000000040162d0                ddr_mpr_training_func
+ drivers/ddr_init/ddr_dcc_training.o(.text)
+ .text          0x00000000040162d8      0x880 drivers/ddr_init/ddr_dcc_training.o
+                0x0000000004016ac0                ddr_dcc_training_func
+ drivers/ddr_init/ddr_wl_training.o(.text)
+ .text          0x0000000004016b58        0x8 drivers/ddr_init/ddr_wl_training.o
+                0x0000000004016b58                ddr_wl_func
+ drivers/klad/ot_klad.o(.text)
+ .text          0x0000000004016b60      0x1ac drivers/klad/ot_klad.o
+                0x0000000004016b60                hpp_klad_process
+ drivers/klad/klad.o(.text)
+ .text          0x0000000004016d0c       0xd0 drivers/klad/klad.o
+                0x0000000004016d0c                klad_com_process
+ drivers/klad/rkp_com.o(.text)
+ .text          0x0000000004016ddc       0xd0 drivers/klad/rkp_com.o
+                0x0000000004016ddc                rkp_eff_rk_start
+ drivers/pke/drv_pke_v200.o(.text)
+ .text          0x0000000004016eac      0x62c drivers/pke/drv_pke_v200.o
+                0x00000000040170ac                drv_pke_reset
+                0x000000000401710c                drv_pke_init
+                0x0000000004017184                drv_pke_deinit
+                0x00000000040171b4                drv_ifep_rsa_exp_mod
+ drivers/securelib/memmove_s.o(.text)
+ .text          0x00000000040174d8       0xd8 drivers/securelib/memmove_s.o
+                0x00000000040174d8                memmove_s
+ drivers/securelib/memcpy_s.o(.text)
+ .text          0x00000000040175b0      0x144 drivers/securelib/memcpy_s.o
+                0x00000000040175b0                memcpy_s
+ drivers/securelib/memset_s.o(.text)
+ .text          0x00000000040176f4       0x84 drivers/securelib/memset_s.o
+                0x00000000040176f4                memset_s
+                0x0000000004017778                __init_end = .
+                0x0000000000000001                ASSERT (((__init_end - __text_start) < 0x5f00), sections too big!)
+                0x00000000000060c0                . = 0x60c0
+ *fill*         0x0000000004017778      0xb88 
+                0x0000000004018300                . = ALIGN (0x8)
+ boot/main.o(.text)
+ .text          0x0000000004018300     0x153c boot/main.o
+                0x0000000004018464                call_reset
+                0x000000000401848c                err_print
+                0x0000000004018514                __stack_chk_fail
+                0x0000000004018578                failure_process
+                0x0000000004018634                tee_img_verify_failure
+                0x0000000004018660                init_temperature
+                0x000000000401869c                init_hpm
+                0x00000000040186cc                get_random_num
+                0x00000000040186f0                stack_chk_guard_setup
+                0x0000000004018718                ddr_scramb_start
+                0x000000000401872c                main_entry
+                0x0000000004019758                secure_os_entry
+ boot/checkup.o(.text)
+ .text          0x000000000401983c      0xf58 boot/checkup.o
+                0x0000000004019ad8                set_key_slot
+                0x0000000004019b10                unset_key_slot
+                0x0000000004019b20                get_gsl_code_area_len
+                0x0000000004019b30                get_bootloader_unchecked_area_len
+                0x0000000004019b50                get_boot_image_int_ddr_addr
+                0x0000000004019b58                get_ddr_decrypt_bootloader_addr
+                0x0000000004019b78                get_boot_image_total_len
+                0x0000000004019bb0                handle_bootloader_key_area
+                0x0000000004019e3c                handle_bootloader_params_area
+                0x0000000004019fc4                handle_bootloader_code_area
+                0x000000000401a288                disable_sec_ddr_bypass
+                0x000000000401a28c                config_tee_img_non_sec_ddr
+                0x000000000401a2d4                config_key_area_sec_ddr
+                0x000000000401a2fc                config_tee_img_sec_ddr
+                0x000000000401a334                config_non_sec_ddr
+                0x000000000401a3a4                handle_tee_key_area
+                0x000000000401a4b4                handle_atf_area
+                0x000000000401a620                handle_tee_code_area
+ drivers/cipher/cipher.o(.text)
+ .text          0x000000000401a794      0xdc8 drivers/cipher/cipher.o
+                0x000000000401aa18                drv_spacc_deinit
+                0x000000000401aa48                drv_spacc_release_cipher
+                0x000000000401aacc                do_structure
+                0x000000000401ac08                do_symc_dma_configuration
+                0x000000000401ad50                drv_spacc_decrypt
+                0x000000000401ada8                spacc_init
+                0x000000000401b008                spacc_deinit
+                0x000000000401b02c                calc_sha
+                0x000000000401b494                secure_authenticate
+ drivers/uart/uart.o(.text)
+ .text          0x000000000401b55c      0x698 drivers/uart/uart.o
+                0x000000000401b698                uart_init
+                0x000000000401b6cc                uart_deinit
+                0x000000000401b6e4                uart_reset
+                0x000000000401b700                uart_hand_head_frame
+                0x000000000401b790                copy_from_uart
+ drivers/uart/serial_pl011.o(.text)
+ .text          0x000000000401bbf4       0xf4 drivers/uart/serial_pl011.o
+                0x000000000401bbf4                uart_port_init
+                0x000000000401bc04                serial_init
+                0x000000000401bc68                serial_deinit
+                0x000000000401bc84                serial_putc
+                0x000000000401bca4                serial_getc
+                0x000000000401bcd0                serial_tstc
+ drivers/emmc/emmc.o(.text)
+ .text          0x000000000401bce8      0x5a0 drivers/emmc/emmc.o
+                0x000000000401bd18                mmc_pin_mux_config
+                0x000000000401bda0                mmc_muxctrl_config
+                0x000000000401be3c                is_bootmode
+                0x000000000401be54                mmc_get_hcs
+                0x000000000401be64                mmc_change_clock
+                0x000000000401bf44                mmc_init
+                0x000000000401c0d4                mmc_mb_read_pio
+                0x000000000401c238                mmc_read
+                0x000000000401c284                mmc_deinit
+ drivers/sdio/sdhci.o(.text)
+ .text          0x000000000401c288      0x44c drivers/sdio/sdhci.o
+                0x000000000401c2d0                sdhci_check_int_status
+                0x000000000401c338                sdhci_init
+                0x000000000401c514                sdhci_deinit
+                0x000000000401c534                sdhci_start_boot
+                0x000000000401c5d0                sdhci_read_block_pio
+                0x000000000401c658                sdhci_read_boot_data
+ drivers/tzasc/tzasc.o(.text)
+ .text          0x000000000401c6d4       0xc4 drivers/tzasc/tzasc.o
+                0x000000000401c6d4                tzasc_bypass_disable
+                0x000000000401c6f4                tzasc_rgn_enable
+                0x000000000401c720                tzasc_set_rgn_map
+                0x000000000401c76c                tzasc_set_rgn_attr
+ drivers/klad/hkl.o(.text)
+ .text          0x000000000401c798      0x294 drivers/klad/hkl.o
+                0x000000000401c798                hkl_content_start
+                0x000000000401c944                hkl_com_lock
+                0x000000000401c9c4                hkl_com_unlock
+ drivers/pke/drv_pke.o(.text)
+ .text          0x000000000401ca2c      0x144 drivers/pke/drv_pke.o
+                0x000000000401ca2c                drv_rsa_verify_hash
+ drivers/pke/rsa_pad_pss.o(.text)
+ .text          0x000000000401cb70      0x3cc drivers/pke/rsa_pad_pss.o
+                0x000000000401cb70                rsa_get_bit_num
+                0x000000000401cbd8                rsa_padding_check_pkcs1_pss
+ .text          0x000000000401cf3c      0x19c drivers/libdrv.a(key_ctrl.o)
+                0x000000000401cf3c                kc_slot_unlock
+                0x000000000401cfbc                kc_slot_auto_lock
+                0x000000000401d090                kc_slot_is_lock
+ .text          0x000000000401d0d8      0x264 drivers/libdrv.a(usb3_prot.o)
+                0x000000000401d0d8                usb3_bulk_out_transfer_cmd
+                0x000000000401d130                usb3_handle_protocol
+                0x000000000401d264                usb_tx_status_complete
+                0x000000000401d270                usb_deinit
+                0x000000000401d274                self_usb_check
+                0x000000000401d294                copy_from_usb
+ .text          0x000000000401d33c      0xc6c drivers/libdrv.a(usb3_drv.o)
+                0x000000000401d378                usb3_rd32
+                0x000000000401d380                usb3_wr32
+                0x000000000401d388                usb3_is_host_mode
+                0x000000000401d398                pcd_epinit
+                0x000000000401d410                usb3_set_address
+                0x000000000401d428                usb3_set_tx_fifo_size
+                0x000000000401d450                usb3_set_rx_fifo_size
+                0x000000000401d460                usb3_resume_usb2_phy
+                0x000000000401d478                usb3_resume_usb3_phy
+                0x000000000401d490                usb3_accept_u1
+                0x000000000401d4a4                usb3_accept_u2
+                0x000000000401d4a8                usb3_u1_enabled
+                0x000000000401d4b8                usb3_u2_enabled
+                0x000000000401d4c8                handshake
+                0x000000000401d520                usb3_dep_cstall
+                0x000000000401d558                usb3_dep_sstall
+                0x000000000401d590                usb3_fill_desc
+                0x000000000401d5c0                usb3_dep_startnewcfg
+                0x000000000401d5fc                usb3_dep_cfg
+                0x000000000401d65c                usb3_dep_xfercfg
+                0x000000000401d69c                usb3_dep_startxfer
+                0x000000000401d704                usb3_dep_updatexfer
+                0x000000000401d740                usb3_enable_ep
+                0x000000000401d77c                usb3_dis_usb2_suspend
+                0x000000000401d7a8                usb3_ep0_activate
+                0x000000000401d844                usb3_ep_activate
+                0x000000000401d954                usb3_ep0_out_start
+                0x000000000401d990                usb3_core_dev_init
+                0x000000000401dac0                usb3_pcd_init
+                0x000000000401dae4                usb3_common_init
+                0x000000000401db04                usb3_init
+                0x000000000401db08                usb_vbus_on
+                0x000000000401db20                usb2_io_delay_init
+                0x000000000401db3c                usb2_otg_ram_clk_sel
+                0x000000000401db50                xvpv100_phy_config
+                0x000000000401dc80                usb_xvpv100_phy_ctrl_init
+                0x000000000401ddb8                usb_poll
+                0x000000000401ddcc                usb3_driver_init
+                0x000000000401df70                udc_disconnect
+ .text          0x000000000401dfa8      0x23c drivers/libdrv.a(usb3_intr.o)
+                0x000000000401dfa8                ena_eventbuf_intr
+                0x000000000401dfd0                dis_eventbuf_intr
+                0x000000000401dff8                usb3_dis_flush_eventbuf_intr
+                0x000000000401e048                get_eventbuf_count
+                0x000000000401e064                update_eventbuf_count
+                0x000000000401e070                get_eventbuf_event
+                0x000000000401e094                usb3_init_eventbuf
+                0x000000000401e0ec                usb3_enable_device_interrupts
+                0x000000000401e128                usb3_handle_event
+ .text          0x000000000401e1e4      0xd6c drivers/libdrv.a(usb3_pcd.o)
+                0x000000000401e240                usb3_get_out_ep
+                0x000000000401e254                usb3_get_in_ep
+                0x000000000401e268                usb3_get_ep_by_addr
+                0x000000000401e294                usb3_ep_clear_stall
+                0x000000000401e2a8                usb3_get_device_speed
+                0x000000000401e2dc                usb3_pcd_set_speed
+                0x000000000401e32c                usb3_ep_set_stall
+                0x000000000401e4b0                usb3_pcd_ep_enable
+                0x000000000401e4cc                usb3_os_get_trb
+                0x000000000401e500                usb3_ep0_start_transfer
+                0x000000000401e5fc                usb3_ep_start_transfer
+                0x000000000401e6c8                usb3_bulk_out_transfer
+                0x000000000401e6ec                usb3_do_setup
+                0x000000000401ebb0                usb3_bulk_out_continue_transfer
+                0x000000000401ebb8                usb3_bulk_in_transfer
+                0x000000000401ec28                usb3_handle_ep0_in_data
+                0x000000000401ecf4                usb3_handle_ep0_out_data
+                0x000000000401edbc                usb3_handle_ep0
+                0x000000000401ee4c                usb3_os_handle_ep0
+                0x000000000401ee64                usb3_request_done
+                0x000000000401ee98                usb3_ep_complete_request
+ .text          0x000000000401ef50      0x1d8 drivers/libdrv.a(usb3_pcd_intr.o)
+                0x000000000401ef50                usb3_handle_ep_intr
+                0x000000000401f008                usb3_handle_dev_intr
+
+.iplt           0x000000000401f128        0x0
+ .iplt          0x000000000401f128        0x0 boot/checkup.o
+
+.vectors        0x000000000401f800      0x480
+ .vectors       0x000000000401f800      0x480 boot/start.o
+                0x000000000401f800                sync_exception_sp_el0
+                0x000000000401f800                runtime_exceptions
+                0x000000000401f880                irq_sp_el0
+                0x000000000401f900                fiq_sp_el0
+                0x000000000401f980                serror_sp_el0
+                0x000000000401fa00                sync_exception_sp_elx
+                0x000000000401fa80                irq_sp_elx
+                0x000000000401fb00                fiq_sp_elx
+                0x000000000401fb80                serror_sp_elx
+                0x000000000401fc00                sync_exception_aarch64
+                0x000000000401fc80                . = ALIGN (0x8)
+
+.data           0x000000000401fc80       0x1a
+ *(.data)
+ .data          0x000000000401fc80        0x0 boot/checkup.o
+ .data          0x000000000401fc80        0x0 boot/start.o
+ .data          0x000000000401fc80        0x0 drivers/common/malloc.o
+ .data          0x000000000401fc80        0x0 drivers/common/lib.o
+ .data          0x000000000401fc80        0x0 drivers/common/timer.o
+ .data          0x000000000401fc80        0x0 drivers/otp/otp.o
+ .data          0x000000000401fc80        0x0 drivers/ddr_init/ddr_training_custom.o
+ .data          0x000000000401fc80        0x0 drivers/ddr_init/ddr_training_ctl.o
+ .data          0x000000000401fc80        0x0 drivers/ddr_init/init_regs.o
+ .data          0x000000000401fc80        0x0 drivers/ddr_init/ddr_training_impl.o
+ .data          0x000000000401fc80        0x0 drivers/ddr_init/ddr_training_boot.o
+ .data          0x000000000401fc80        0x0 drivers/ddr_init/ddr_training_console.o
+ .data          0x000000000401fc80        0x0 drivers/ddr_init/ddr_ddrt_training.o
+ .data          0x000000000401fc80        0x0 drivers/ddr_init/ddr_gate_training.o
+ .data          0x000000000401fc80        0x0 drivers/ddr_init/ddr_lpca_training.o
+ .data          0x000000000401fc80        0x0 drivers/ddr_init/ddr_mpr_training.o
+ .data          0x000000000401fc80        0x0 drivers/ddr_init/ddr_dcc_training.o
+ .data          0x000000000401fc80        0x0 drivers/ddr_init/ddr_wl_training.o
+ .data          0x000000000401fc80        0x0 drivers/klad/ot_klad.o
+ .data          0x000000000401fc80        0x0 drivers/klad/klad.o
+ .data          0x000000000401fc80        0x0 drivers/klad/rkp_com.o
+ .data          0x000000000401fc80        0x0 drivers/pke/drv_pke_v200.o
+ .data          0x000000000401fc80        0x0 drivers/securelib/memmove_s.o
+ .data          0x000000000401fc80        0x0 drivers/securelib/memcpy_s.o
+ .data          0x000000000401fc80        0x0 drivers/securelib/memset_s.o
+ .data          0x000000000401fc80        0x0 boot/main.o
+ .data          0x000000000401fc80        0x0 drivers/cipher/cipher.o
+ .data          0x000000000401fc80        0x0 drivers/uart/uart.o
+ .data          0x000000000401fc80        0x0 drivers/uart/serial_pl011.o
+ .data          0x000000000401fc80        0x0 drivers/emmc/emmc.o
+ .data          0x000000000401fc80        0x0 drivers/sdio/sdhci.o
+ .data          0x000000000401fc80        0x0 drivers/tzasc/tzasc.o
+ .data          0x000000000401fc80        0x0 drivers/klad/hkl.o
+ .data          0x000000000401fc80        0x0 drivers/pke/drv_pke.o
+ .data          0x000000000401fc80        0x0 drivers/pke/rsa_pad_pss.o
+ .data          0x000000000401fc80        0x0 drivers/libdrv.a(key_ctrl.o)
+ .data          0x000000000401fc80        0x0 drivers/libdrv.a(usb3_prot.o)
+ .data          0x000000000401fc80       0x1a drivers/libdrv.a(usb3_drv.o)
+ .data          0x000000000401fc9a        0x0 drivers/libdrv.a(usb3_intr.o)
+ .data          0x000000000401fc9a        0x0 drivers/libdrv.a(usb3_pcd.o)
+ .data          0x000000000401fc9a        0x0 drivers/libdrv.a(usb3_pcd_intr.o)
+
+.igot.plt       0x000000000401fca0        0x0
+ .igot.plt      0x000000000401fca0        0x0 boot/checkup.o
+
+.got            0x000000000401fca0       0x28
+ .got           0x000000000401fca0       0x28 boot/checkup.o
+                0x000000000401fca0                _GLOBAL_OFFSET_TABLE_
+
+.got.plt        0x000000000401fcc8       0x18
+ .got.plt       0x000000000401fcc8       0x18 boot/checkup.o
+                0x000000000401fce0                . = ALIGN (0x8)
+
+.rodata         0x000000000401fce0      0x10b
+ *(.rodata)
+ .rodata        0x000000000401fce0       0x20 drivers/common/malloc.o
+ .rodata        0x000000000401fd00       0x10 drivers/klad/ot_klad.o
+ .rodata        0x000000000401fd10       0x40 drivers/cipher/cipher.o
+ .rodata        0x000000000401fd50        0xc drivers/uart/uart.o
+ .rodata        0x000000000401fd5c       0x60 drivers/emmc/emmc.o
+ .rodata        0x000000000401fdbc       0x10 drivers/pke/rsa_pad_pss.o
+ .rodata        0x000000000401fdcc        0x4 drivers/libdrv.a(usb3_prot.o)
+                0x000000000401fdcc                u_ack
+                0x000000000401fdce                u_nak
+ .rodata        0x000000000401fdd0       0x1b drivers/libdrv.a(usb3_pcd.o)
+                0x000000000401fdd4                g_intf_desc
+                0x000000000401fddd                hs_bulk_in
+                0x000000000401fde4                hs_bulk_out
+ *(.version)
+
+.rodata.cst4    0x000000000401fdec       0x10
+ .rodata.cst4   0x000000000401fdec       0x10 boot/main.o
+
+.rodata.str1.1  0x000000000401fdfc       0x9c
+ .rodata.str1.1
+                0x000000000401fdfc       0x9c drivers/cipher/cipher.o
+                                         0x33 (size before relaxing)
+ .rodata.str1.1
+                0x000000000401fe98       0x54 drivers/emmc/emmc.o
+ .rodata.str1.1
+                0x000000000401fe98       0x15 drivers/sdio/sdhci.o
+
+.rela.dyn       0x000000000401fe98        0x0
+ .rela.iplt     0x000000000401fe98        0x0 boot/checkup.o
+ .rela.got      0x000000000401fe98        0x0 boot/checkup.o
+ .rela.text     0x000000000401fe98        0x0 boot/checkup.o
+                0x000000000401fe98                . = ALIGN (0x8)
+                0x0000000004010000                . = 0x4010000
+                0x0000000004010000                __bss_start = .
+
+.bss            0x0000000004010000      0x270
+ *(.bss)
+ .bss           0x0000000004010000       0x10 boot/checkup.o
+ .bss           0x0000000004010010        0x0 boot/start.o
+ .bss           0x0000000004010010      0x100 drivers/common/malloc.o
+ .bss           0x0000000004010110        0x0 drivers/common/lib.o
+ .bss           0x0000000004010110       0x10 drivers/common/timer.o
+ .bss           0x0000000004010120        0x0 drivers/otp/otp.o
+ .bss           0x0000000004010120        0x0 drivers/ddr_init/ddr_training_custom.o
+ .bss           0x0000000004010120        0x0 drivers/ddr_init/ddr_training_ctl.o
+ .bss           0x0000000004010120        0x0 drivers/ddr_init/init_regs.o
+ .bss           0x0000000004010120        0x0 drivers/ddr_init/ddr_training_impl.o
+ .bss           0x0000000004010120        0x0 drivers/ddr_init/ddr_training_boot.o
+ .bss           0x0000000004010120        0x0 drivers/ddr_init/ddr_training_console.o
+ .bss           0x0000000004010120        0x0 drivers/ddr_init/ddr_ddrt_training.o
+ .bss           0x0000000004010120        0x0 drivers/ddr_init/ddr_gate_training.o
+ .bss           0x0000000004010120        0x0 drivers/ddr_init/ddr_lpca_training.o
+ .bss           0x0000000004010120        0x0 drivers/ddr_init/ddr_mpr_training.o
+ .bss           0x0000000004010120        0x0 drivers/ddr_init/ddr_dcc_training.o
+ .bss           0x0000000004010120        0x0 drivers/ddr_init/ddr_wl_training.o
+ .bss           0x0000000004010120        0x0 drivers/klad/ot_klad.o
+ .bss           0x0000000004010120        0x0 drivers/klad/klad.o
+ .bss           0x0000000004010120        0x0 drivers/klad/rkp_com.o
+ .bss           0x0000000004010120        0x4 drivers/pke/drv_pke_v200.o
+                0x0000000004010120                g_pke_err_code
+ .bss           0x0000000004010124        0x0 drivers/securelib/memmove_s.o
+ .bss           0x0000000004010124        0x0 drivers/securelib/memcpy_s.o
+ .bss           0x0000000004010124        0x0 drivers/securelib/memset_s.o
+ *fill*         0x0000000004010124        0x4 
+ .bss           0x0000000004010128       0x20 boot/main.o
+                0x0000000004010128                g_backup_params
+                0x0000000004010138                __stack_chk_guard
+                0x0000000004010140                jump_addr
+ .bss           0x0000000004010148       0x34 drivers/cipher/cipher.o
+ .bss           0x000000000401017c        0x4 drivers/uart/uart.o
+                0x000000000401017c                uart_inited
+ .bss           0x0000000004010180        0x4 drivers/uart/serial_pl011.o
+ .bss           0x0000000004010184        0x4 drivers/emmc/emmc.o
+ .bss           0x0000000004010188        0x0 drivers/sdio/sdhci.o
+ .bss           0x0000000004010188        0x0 drivers/tzasc/tzasc.o
+ .bss           0x0000000004010188        0x0 drivers/klad/hkl.o
+ .bss           0x0000000004010188        0x0 drivers/pke/drv_pke.o
+ .bss           0x0000000004010188        0x0 drivers/pke/rsa_pad_pss.o
+ .bss           0x0000000004010188        0x0 drivers/libdrv.a(key_ctrl.o)
+ .bss           0x0000000004010188       0xd4 drivers/libdrv.a(usb3_prot.o)
+                0x0000000004010188                usb_status
+                0x0000000004010194                tx_state
+ *fill*         0x000000000401025c        0x4 
+ .bss           0x0000000004010260       0x10 drivers/libdrv.a(usb3_drv.o)
+                0x0000000004010260                usb2_io_delay
+ .bss           0x0000000004010270        0x0 drivers/libdrv.a(usb3_intr.o)
+ .bss           0x0000000004010270        0x0 drivers/libdrv.a(usb3_pcd.o)
+ .bss           0x0000000004010270        0x0 drivers/libdrv.a(usb3_pcd_intr.o)
+                0x0000000004010270                . = ALIGN (0x8)
+                0x0000000004010270                __bss_end = .
+                0x0000000004010270                _end = .
+Address of section .text set to 0x4012240
+LOAD drivers/libdrv.a
+OUTPUT(pub/gsl elf64-littleaarch64)
+LOAD linker stubs
+LOAD drivers/common/malloc.o
+LOAD drivers/common/lib.o
+LOAD drivers/common/timer.o
+LOAD drivers/otp/otp.o
+LOAD drivers/ddr_init/ddr_training_custom.o
+LOAD drivers/ddr_init/ddr_training_ctl.o
+LOAD drivers/ddr_init/init_regs.o
+LOAD drivers/ddr_init/ddr_training_impl.o
+LOAD drivers/ddr_init/ddr_training_boot.o
+LOAD drivers/ddr_init/ddr_training_console.o
+LOAD drivers/ddr_init/ddr_ddrt_training.o
+LOAD drivers/ddr_init/ddr_gate_training.o
+LOAD drivers/ddr_init/ddr_lpca_training.o
+LOAD drivers/ddr_init/ddr_mpr_training.o
+LOAD drivers/ddr_init/ddr_dcc_training.o
+LOAD drivers/ddr_init/ddr_wl_training.o
+LOAD drivers/klad/ot_klad.o
+LOAD drivers/klad/klad.o
+LOAD drivers/klad/rkp_com.o
+LOAD drivers/pke/drv_pke_v200.o
+LOAD drivers/securelib/memmove_s.o
+LOAD drivers/securelib/memcpy_s.o
+LOAD drivers/securelib/memset_s.o
+LOAD boot/main.o
+LOAD drivers/cipher/cipher.o
+LOAD drivers/uart/uart.o
+LOAD drivers/uart/serial_pl011.o
+LOAD drivers/emmc/emmc.o
+LOAD drivers/sdio/sdhci.o
+LOAD drivers/tzasc/tzasc.o
+LOAD drivers/klad/hkl.o
+LOAD drivers/pke/drv_pke.o
+LOAD drivers/pke/rsa_pad_pss.o
+
+.comment        0x0000000000000000       0x2b
+ .comment       0x0000000000000000       0x2b boot/checkup.o
+                                         0x2c (size before relaxing)
+ .comment       0x000000000000002b       0x2c drivers/common/malloc.o
+ .comment       0x000000000000002b       0x2c drivers/common/lib.o
+ .comment       0x000000000000002b       0x2c drivers/common/timer.o
+ .comment       0x000000000000002b       0x2c drivers/otp/otp.o
+ .comment       0x000000000000002b       0x2c drivers/ddr_init/ddr_training_custom.o
+ .comment       0x000000000000002b       0x2c drivers/ddr_init/ddr_training_ctl.o
+ .comment       0x000000000000002b       0x2c drivers/ddr_init/init_regs.o
+ .comment       0x000000000000002b       0x2c drivers/ddr_init/ddr_training_impl.o
+ .comment       0x000000000000002b       0x2c drivers/ddr_init/ddr_training_boot.o
+ .comment       0x000000000000002b       0x2c drivers/ddr_init/ddr_training_console.o
+ .comment       0x000000000000002b       0x2c drivers/ddr_init/ddr_ddrt_training.o
+ .comment       0x000000000000002b       0x2c drivers/ddr_init/ddr_gate_training.o
+ .comment       0x000000000000002b       0x2c drivers/ddr_init/ddr_lpca_training.o
+ .comment       0x000000000000002b       0x2c drivers/ddr_init/ddr_mpr_training.o
+ .comment       0x000000000000002b       0x2c drivers/ddr_init/ddr_dcc_training.o
+ .comment       0x000000000000002b       0x2c drivers/ddr_init/ddr_wl_training.o
+ .comment       0x000000000000002b       0x2c drivers/klad/ot_klad.o
+ .comment       0x000000000000002b       0x2c drivers/klad/klad.o
+ .comment       0x000000000000002b       0x2c drivers/klad/rkp_com.o
+ .comment       0x000000000000002b       0x2c drivers/pke/drv_pke_v200.o
+ .comment       0x000000000000002b       0x2c drivers/securelib/memmove_s.o
+ .comment       0x000000000000002b       0x2c drivers/securelib/memcpy_s.o
+ .comment       0x000000000000002b       0x2c drivers/securelib/memset_s.o
+ .comment       0x000000000000002b       0x2c boot/main.o
+ .comment       0x000000000000002b       0x2c drivers/cipher/cipher.o
+ .comment       0x000000000000002b       0x2c drivers/uart/uart.o
+ .comment       0x000000000000002b       0x2c drivers/uart/serial_pl011.o
+ .comment       0x000000000000002b       0x2c drivers/emmc/emmc.o
+ .comment       0x000000000000002b       0x2c drivers/sdio/sdhci.o
+ .comment       0x000000000000002b       0x2c drivers/tzasc/tzasc.o
+ .comment       0x000000000000002b       0x2c drivers/klad/hkl.o
+ .comment       0x000000000000002b       0x2c drivers/pke/drv_pke.o
+ .comment       0x000000000000002b       0x2c drivers/pke/rsa_pad_pss.o
+ .comment       0x000000000000002b       0x2c drivers/libdrv.a(key_ctrl.o)
+ .comment       0x000000000000002b       0x2c drivers/libdrv.a(usb3_prot.o)
+ .comment       0x000000000000002b       0x2c drivers/libdrv.a(usb3_drv.o)
+ .comment       0x000000000000002b       0x2c drivers/libdrv.a(usb3_intr.o)
+ .comment       0x000000000000002b       0x2c drivers/libdrv.a(usb3_pcd.o)
+ .comment       0x000000000000002b       0x2c drivers/libdrv.a(usb3_pcd_intr.o)
+
+.note.GNU-stack
+                0x0000000000000000        0x0
+ .note.GNU-stack
+                0x0000000000000000        0x0 boot/checkup.o
+ .note.GNU-stack
+                0x0000000000000000        0x0 drivers/common/malloc.o
+ .note.GNU-stack
+                0x0000000000000000        0x0 drivers/common/lib.o
+ .note.GNU-stack
+                0x0000000000000000        0x0 drivers/common/timer.o
+ .note.GNU-stack
+                0x0000000000000000        0x0 drivers/otp/otp.o
+ .note.GNU-stack
+                0x0000000000000000        0x0 drivers/ddr_init/ddr_training_custom.o
+ .note.GNU-stack
+                0x0000000000000000        0x0 drivers/ddr_init/ddr_training_ctl.o
+ .note.GNU-stack
+                0x0000000000000000        0x0 drivers/ddr_init/init_regs.o
+ .note.GNU-stack
+                0x0000000000000000        0x0 drivers/ddr_init/ddr_training_impl.o
+ .note.GNU-stack
+                0x0000000000000000        0x0 drivers/ddr_init/ddr_training_boot.o
+ .note.GNU-stack
+                0x0000000000000000        0x0 drivers/ddr_init/ddr_training_console.o
+ .note.GNU-stack
+                0x0000000000000000        0x0 drivers/ddr_init/ddr_ddrt_training.o
+ .note.GNU-stack
+                0x0000000000000000        0x0 drivers/ddr_init/ddr_gate_training.o
+ .note.GNU-stack
+                0x0000000000000000        0x0 drivers/ddr_init/ddr_lpca_training.o
+ .note.GNU-stack
+                0x0000000000000000        0x0 drivers/ddr_init/ddr_mpr_training.o
+ .note.GNU-stack
+                0x0000000000000000        0x0 drivers/ddr_init/ddr_dcc_training.o
+ .note.GNU-stack
+                0x0000000000000000        0x0 drivers/ddr_init/ddr_wl_training.o
+ .note.GNU-stack
+                0x0000000000000000        0x0 drivers/klad/ot_klad.o
+ .note.GNU-stack
+                0x0000000000000000        0x0 drivers/klad/klad.o
+ .note.GNU-stack
+                0x0000000000000000        0x0 drivers/klad/rkp_com.o
+ .note.GNU-stack
+                0x0000000000000000        0x0 drivers/pke/drv_pke_v200.o
+ .note.GNU-stack
+                0x0000000000000000        0x0 drivers/securelib/memmove_s.o
+ .note.GNU-stack
+                0x0000000000000000        0x0 drivers/securelib/memcpy_s.o
+ .note.GNU-stack
+                0x0000000000000000        0x0 drivers/securelib/memset_s.o
+ .note.GNU-stack
+                0x0000000000000000        0x0 boot/main.o
+ .note.GNU-stack
+                0x0000000000000000        0x0 drivers/cipher/cipher.o
+ .note.GNU-stack
+                0x0000000000000000        0x0 drivers/uart/uart.o
+ .note.GNU-stack
+                0x0000000000000000        0x0 drivers/uart/serial_pl011.o
+ .note.GNU-stack
+                0x0000000000000000        0x0 drivers/emmc/emmc.o
+ .note.GNU-stack
+                0x0000000000000000        0x0 drivers/sdio/sdhci.o
+ .note.GNU-stack
+                0x0000000000000000        0x0 drivers/tzasc/tzasc.o
+ .note.GNU-stack
+                0x0000000000000000        0x0 drivers/klad/hkl.o
+ .note.GNU-stack
+                0x0000000000000000        0x0 drivers/pke/drv_pke.o
+ .note.GNU-stack
+                0x0000000000000000        0x0 drivers/pke/rsa_pad_pss.o
+ .note.GNU-stack
+                0x0000000000000000        0x0 drivers/libdrv.a(key_ctrl.o)
+ .note.GNU-stack
+                0x0000000000000000        0x0 drivers/libdrv.a(usb3_prot.o)
+ .note.GNU-stack
+                0x0000000000000000        0x0 drivers/libdrv.a(usb3_drv.o)
+ .note.GNU-stack
+                0x0000000000000000        0x0 drivers/libdrv.a(usb3_intr.o)
+ .note.GNU-stack
+                0x0000000000000000        0x0 drivers/libdrv.a(usb3_pcd.o)
+ .note.GNU-stack
+                0x0000000000000000        0x0 drivers/libdrv.a(usb3_pcd_intr.o)
+
+.debug_frame    0x0000000000000000       0xe8
+ .debug_frame   0x0000000000000000       0xe8 boot/start.o

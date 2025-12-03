@@ -32,24 +32,12 @@ mem_start=0x40000000          # phy mem start
 ipcm_mem_size=2               # 2M, ipcm mem
 dsp_mem_size=62               # 62M, dsp mem
 mcu_mem_size=192              # 192M, mcu mem
-os_mem_size=512               # 512M, os mem
+os_mem_size=2048               # 512M, os mem
 
-mmz_start=0x70000000;         # mmz start addr
-mmz_size=3328M;               # 3328M, mmz size
+mmz_start=0xa0000000;         # mmz start addr
+mmz_size=1792M;               # 3328M, mmz size
 
 reserve_mem_size=0            # 0M, reserve mmz size
-##################################################################
-#mem_total=8192                # 4096M, total mem
-#mem_start=0x40000000          # phy mem start
-#ipcm_mem_size=2               # 2M, ipcm mem
-#dsp_mem_size=62               # 62M, dsp mem
-#mcu_mem_size=192              # 192M, mcu mem
-#os_mem_size=6144              # 512M, os mem
-
-#mmz_start=0x1A0000000;        # mmz start addr
-#mmz_size=1792M;               # 3328M, mmz size
-
-#reserve_mem_size=0            # 0M, reserve mmz size
 ##################################################################
 
 function report_error()

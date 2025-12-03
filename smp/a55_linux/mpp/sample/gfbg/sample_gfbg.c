@@ -412,6 +412,7 @@ static td_s32 sample_time_to_play(pthread_gfbg_sample_info *info, td_u8 *show_sc
         return TD_FAILURE;
     }
 
+    pause();
     switch (info->color_format) {
         case OT_FB_FORMAT_ARGB8888:
             clr_fmt = OT_FB_FORMAT_ARGB8888;
@@ -1655,7 +1656,8 @@ static td_s32 sample_gfbg_standard_mode(vo_device_info *vo_dev_info)
         sample_print("start gfbg thread1 failed!\n");
         goto sample_gfbg_standard_mode_1;
     }
-    sample_gfbg_to_exit();
+    pause();
+    //sample_gfbg_to_exit();
 sample_gfbg_standard_mode_1:
     sample_gfbg_stop_vo(vo_dev_info);
 sample_gfbg_standard_mode_0:

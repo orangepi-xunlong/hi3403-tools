@@ -46,9 +46,9 @@
 /* support smmu
  * #define CRYPTO_SMMU_SUPPORT
  */
-/* support interrupt */
-#define CRYPTO_OS_INT_SUPPORT
-
+/* support interrupt
+ * #define CRYPTO_OS_INT_SUPPORT
+*/
 /* the hardware version */
 #define CHIP_SYMC_VER_V300
 #define CHIP_HASH_VER_V300

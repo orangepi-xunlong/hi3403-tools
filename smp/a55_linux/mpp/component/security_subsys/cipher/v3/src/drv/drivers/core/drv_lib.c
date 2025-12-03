@@ -256,7 +256,7 @@ td_u32 module_get_secure(td_void)
 #ifdef CRYPTO_SEC_CPU
     return TD_TRUE;
 #elif defined(CRYPTO_SWITCH_CPU)
-    return g_secure_cpu;
+    return TD_TRUE;
 #else
     return TD_FALSE;
 #endif

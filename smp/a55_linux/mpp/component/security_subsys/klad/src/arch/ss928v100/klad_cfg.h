@@ -34,11 +34,13 @@
 /* logical module klad has klad route numbers */
 #define KLAD_ROUTE_NUM              2
 
-/* logical module klad support interrupt */
-#define KLAD_INT_SUPPORT
+/* logical module klad support interrupt
+ * #define KLAD_INT_SUPPORT
+*/
 
-/* logical module rkp support interrupt */
-#define RKP_INT_SUPPORT
+/* logical module rkp support interrupt
+ * #define RKP_INT_SUPPORT
+*/
 
 /* interrupt klad number, designated by RKP_INT_RAW.kl_int_num */
 #define KLAD_CLR_ROUTE              0x02

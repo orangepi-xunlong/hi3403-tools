@@ -33,6 +33,7 @@ MPI_LIBS += $(REL_LIB)/libss_ir_auto.a
 MPI_LIBS += $(REL_LIB)/libss_acs.a
 MPI_LIBS += $(REL_LIB)/libss_acs.a
 MPI_LIBS += $(REL_LIB)/libsns_hy_s0603.a
+
 endif
 
 

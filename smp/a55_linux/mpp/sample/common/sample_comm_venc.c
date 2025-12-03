@@ -38,6 +38,7 @@
 #ifdef CONFIG_OT_HEIF_SUPPORT
 #include "heif_format.h"
 #endif
+#include "ot_osal_user.h"
 
 #define TEMP_BUF_LEN 8
 #define MAX_THM_SIZE (64 * 1024)
@@ -2604,11 +2605,30 @@ static td_s32 sample_comm_get_stream_from_one_channl(sample_comm_venc_stream_pro
     return TD_SUCCESS;
 }
 
+static td_void sample_comm_fd_isset(sample_comm_venc_stream_proc_info *stream_proc_info, osal_fd_set *read_fds,
+    ot_venc_stream_buf_info *stream_buf_info, ot_payload_type *payload_type, sample_venc_getstream_para *para)
+{
+    td_s32 i, ret;
+
+    for (i = 0; (i < stream_proc_info->chn_total) && (i < OT_VENC_MAX_CHN_NUM); i++) {
+        if (OSAL_FD_ISSET(stream_proc_info->venc_fd[i], read_fds)) {
+            stream_proc_info->venc_chn = para->venc_chn[i];
+            ret = sample_comm_get_stream_from_one_channl(stream_proc_info, i, stream_buf_info, payload_type);
+            if (ret == SAMPLE_RETURN_CONTINUE) {
+                continue;
+            } else if (ret == SAMPLE_RETURN_BREAK) {
+                break;
+            }
+        }
+    }
+}
+
 td_void *sample_comm_venc_get_venc_stream_proc(td_void *p)
 {
     td_s32 i, ret;
     sample_venc_getstream_para *para = TD_NULL;
-    fd_set read_fds;
+    struct timeval timeout_val;
+    osal_fd_set read_fds;
     ot_payload_type payload_type[OT_VENC_MAX_CHN_NUM] = {0};
     ot_venc_stream_buf_info stream_buf_info[OT_VENC_MAX_CHN_NUM];
     sample_comm_venc_stream_proc_info stream_proc_info = {0};
@@ -2632,15 +2652,22 @@ td_void *sample_comm_venc_get_venc_stream_proc(td_void *p)
 
     /* step 2:  start to get streams of each channel. */
     while (para->thread_start == TD_TRUE) {
-        FD_ZERO(&read_fds);
+        OSAL_FD_ZERO(&read_fds);
         for (i = 0; (i < stream_proc_info.chn_total) && (i < OT_VENC_MAX_CHN_NUM); i++) {
-            ret = sample_comm_get_stream_from_one_channl(
-                &stream_proc_info, para->venc_chn[i], stream_buf_info, payload_type);
-            if (ret == SAMPLE_RETURN_CONTINUE) {
-                continue;
-            } else if (ret == SAMPLE_RETURN_BREAK) {
-                break;
-            }
+            OSAL_FD_SET(stream_proc_info.venc_fd[i], &read_fds);
+        }
+
+        timeout_val.tv_sec = 2; /* 2 is a number */
+        timeout_val.tv_usec = 0;
+        ret = OSAL_SELECT(stream_proc_info.maxfd + 1, &read_fds, TD_NULL, TD_NULL, &timeout_val);
+        if (ret < 0) {
+            sample_print("select failed!\n");
+            break;
+        } else if (ret == 0) {
+            sample_print("get venc stream time out, exit thread\n");
+            continue;
+        } else {
+            sample_comm_fd_isset(&stream_proc_info, &read_fds, stream_buf_info, payload_type, para);
         }
     }
 

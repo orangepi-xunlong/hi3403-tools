@@ -51,6 +51,7 @@ typedef struct {
 
 typedef struct {
     volatile unsigned int *cap_int_reg;
+    volatile unsigned int *src_int_reg;
     volatile unsigned int *pt_int_reg[OT_VI_MAX_DEV_NUM];
     volatile unsigned int *ch_int_reg[OT_VI_MAX_PHYS_PIPE_NUM];
     volatile unsigned int *isp_fe_int_reg[OT_VI_MAX_PHYS_PIPE_NUM];
@@ -178,6 +179,11 @@ static void unmap_int_reg_for_vicap(ot_irq_vicap_reg_map *map)
         map->cap_int_reg = NULL;
     }
 
+    if (map->src_int_reg != NULL) {
+        osal_iounmap((void *)map->src_int_reg, SINGLE_REG_SIZE);
+        map->src_int_reg = NULL;
+    }
+
     for (i = 0; i < OT_VI_MAX_DEV_NUM; i++) {
         if (map->pt_int_reg[i] != NULL) {
             osal_iounmap((void *)map->pt_int_reg[i], SINGLE_REG_SIZE);
@@ -275,6 +281,7 @@ static void read_int_status_for_vicap(ot_irq_vicap_reg_map *map, ot_vicap_int_st
     int i;
 
     state->cap_state = *map->cap_int_reg;
+    state->src_state = *map->src_int_reg;
     for (i = 0; i < OT_VI_MAX_DEV_NUM; i++) {
         state->pt_state[i] = *map->pt_int_reg[i];
     }
@@ -333,6 +340,7 @@ static void clear_int_for_vicap(ot_irq_vicap_reg_map *map, ot_vicap_int_state *s
     int i;
 
     *map->cap_int_reg = state->cap_state;
+    *map->src_int_reg = state->src_state;
     for (i = 0; i < OT_VI_MAX_DEV_NUM; i++) {
         *map->pt_int_reg[i] = state->pt_state[i];
     }
@@ -421,6 +429,7 @@ static void save_int_status_for_vicap(ot_vicap_int_state *save, ot_vicap_int_sta
     int i;
 
     save->cap_state |= state->cap_state;
+    save->src_state |= state->src_state;
     for (i = 0; i < OT_VI_MAX_DEV_NUM; i++) {
         save->pt_state[i] |= state->pt_state[i];
     }
@@ -654,6 +663,7 @@ static int ot_irq_map_irq_reg_for_vicap(ot_irq_vicap_reg_map *map, ot_vicap_int_
     int i;
 
     map->cap_int_reg = osal_ioremap(reg->cap_reg, SINGLE_REG_SIZE);
+    map->src_int_reg = osal_ioremap(reg->src_reg, SINGLE_REG_SIZE);
     for (i = 0; i < OT_VI_MAX_DEV_NUM; i++) {
         map->pt_int_reg[i] = osal_ioremap(reg->pt_reg[i], SINGLE_REG_SIZE);
         if (map->pt_int_reg[i] == NULL) {

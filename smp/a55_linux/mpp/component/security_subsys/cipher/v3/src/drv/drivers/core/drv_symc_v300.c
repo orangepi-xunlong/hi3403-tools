@@ -2030,7 +2030,7 @@ td_s32 drv_symc_start(td_u32 chn_num)
 td_s32 drv_symc_wait_done(td_u32 chn_num, td_u32 timeout)
 {
     td_s32 ret;
-    symc_hard_context *ctx;
+    symc_hard_context *ctx __attribute__((unused));
 
 #ifdef CRYPTO_OS_INT_SUPPORT
     ctx = &g_hard_context[chn_num];

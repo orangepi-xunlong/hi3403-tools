@@ -49,3 +49,10 @@ smp/a55_linux/mpp/sample/venc/sample_venc
 smp/a55_linux/mpp/sample/vgs/sample_vgs
 smp/a55_linux/mpp/sample/vio/sample_vio
 smp/a55_linux/mpp/sample/vo/sample_vo
+
+components/boot/image_map/common/__pycache__/*.pyc
+components/boot/image_map/oem/__pycache__/oem_main.cpython-310.pyc
+components/boot/image_map/oem/tool/__pycache__/oem_build.cpython-310.pyc
+components/boot/image_map/oem/tool/__pycache__/oem_config.cpython-310.pyc
+components/boot/image_map/oem/tool/__pycache__/tee_build.cpython-310.pyc
+smp/a55_linux/mpp/out/init/include/svp_npu

@@ -377,8 +377,6 @@ export CONFIG_OT_VPP_COVEREX_RATIO_SUPPORT=y
 # media aiv config
 #
 export CONFIG_OT_AIV_SUPPORT=y
-# CONFIG_OT_AIDEHAZE_SUPPORT is not set
-# CONFIG_OT_AISR_SUPPORT is not set
 
 #
 # media irq config
@@ -404,6 +402,8 @@ export CONFIG_OT_USER=y
 export CONFIG_MIPI_TX=y
 export CONFIG_MIPI_RX=y
 export CONFIG_OT_IR=y
+export CONFIG_OT_IRQ=y
+export CONFIG_OT_PROC=y
 export CONFIG_OT_LSADC=y
 export CONFIG_OT_WDG=y
 export CONFIG_OT_SYSCFG=y

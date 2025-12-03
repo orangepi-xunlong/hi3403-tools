@@ -148,7 +148,6 @@ static td_void sample_comm_vi_get_mipi_ext_data_attr(sample_sns_type sns_type, e
     }
 }
 
-
 static td_void sample_comm_vi_get_mipi_attr_by_dev_id(sample_sns_type sns_type, ot_vi_dev vi_dev,
                                                       combo_dev_attr_t *combo_attr)
 {
@@ -164,7 +163,6 @@ static td_void sample_comm_vi_get_mipi_attr_by_dev_id(sample_sns_type sns_type, 
                     &g_mipi_4lane_chn0_sensor_hy_s0603_12bit_8m_nowdr_dev2_attr, sizeof(combo_dev_attr_t));
             }
             break;
-
 
         default:
             (td_void)memcpy_s(combo_attr, sizeof(combo_dev_attr_t),
@@ -380,7 +378,6 @@ td_void sample_comm_vi_get_default_pipe_info(sample_sns_type sns_type, ot_vi_bin
         pipe_info[i].pipe_attr.frame_rate_ctrl.src_frame_rate = -1;
         pipe_info[i].pipe_attr.frame_rate_ctrl.dst_frame_rate = -1;
 
-
         pipe_info[i].pipe_need_start = TD_TRUE;
         pipe_info[i].isp_need_run = TD_TRUE;
 
@@ -421,7 +418,6 @@ td_void sample_comm_vi_init_pipe_info(sample_sns_type sns_type, const ot_size *s
         pipe_info[i].pipe_attr.bit_align_mode                 = OT_VI_BIT_ALIGN_MODE_HIGH;
         pipe_info[i].pipe_attr.frame_rate_ctrl.src_frame_rate = -1;
         pipe_info[i].pipe_attr.frame_rate_ctrl.dst_frame_rate = -1;
-
 
         pipe_info[i].pipe_need_start = TD_TRUE;
         pipe_info[i].isp_need_run = TD_TRUE;

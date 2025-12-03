@@ -1,3 +1,0 @@
-#!/bin/sh
-chmod +x ./jre/bin/java
-./jre/bin/java -jar regbin.jar --generate $1 $2

@@ -35,14 +35,14 @@ td_bool g_mcf_chn_enable[OT_MCF_MAX_PHYS_CHN_NUM] = {TD_TRUE, TD_FALSE, TD_FALSE
 #define VENC_WIDTH 3840
 #define VENC_HEIGTH 2160
 
-#define VB_HNR_CNT                 9
-#define VB_HNR_SNAP_CNT            7
-#define VB_HNR_SNAP_ADVANCED_CNT   9
-#define VB_HNR_BLEND_CNT          11
-#define VB_MCF_YUV_CNT   30
+#define VB_HNR_CNT                 20
+#define VB_HNR_SNAP_CNT            20
+#define VB_HNR_SNAP_ADVANCED_CNT   20
+#define VB_HNR_BLEND_CNT          20
+#define VB_MCF_YUV_CNT   20
 
-#define VB_COMMON_LINE_CNT         5
-#define VB_COMMON_WDR_CNT          10
+#define VB_COMMON_LINE_CNT         20
+#define VB_COMMON_WDR_CNT          20
 
 volatile static sig_atomic_t g_sig_flag = 0;
 static ot_vb_pool g_vb_pool = OT_VB_INVALID_POOL_ID;

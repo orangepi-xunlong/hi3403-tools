@@ -69,6 +69,7 @@ typedef struct {
 
 typedef struct {
     unsigned int cap_reg;
+    unsigned int src_reg;
     unsigned int pt_reg[OT_VI_MAX_DEV_NUM];
     unsigned int ch_reg[OT_VI_MAX_PHYS_PIPE_NUM];
     unsigned int isp_fe_reg[OT_VI_MAX_PHYS_PIPE_NUM];

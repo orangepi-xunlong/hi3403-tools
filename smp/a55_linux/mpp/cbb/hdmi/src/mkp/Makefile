@@ -173,6 +173,11 @@ MKP_CFLAGS += -D$(OT_FPGA) -D$(OT_ARCH)
 MKP_CFLAGS += -DDVI_SUPPORT
 MKP_CFLAGS += -DHDMI_LOG_SUPPORT
 
+ifeq ($(CONFIG_DRIVER_SPACE_TYPE),user_space)
+MKP_CFLAGS :=$(subst base/,based/,$(MKP_CFLAGS))
+MKP_CFLAGS :=$(subst sys/,sysd/,$(MKP_CFLAGS))
+endif
+
 # release header
 INC_FILE := ../include/ot_common_hdmi.h
 

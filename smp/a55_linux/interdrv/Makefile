@@ -21,6 +21,14 @@ ifeq ($(CONFIG_OT_IR), y)
     sub_dir += ot_ir
 endif
 
+ifeq ($(CONFIG_OT_IRQ), y)
+    sub_dir += ot_irq
+endif
+
+ifeq ($(CONFIG_OT_PROC), y)
+    sub_dir += ot_proc
+endif
+
 ifeq ($(CONFIG_OT_WDG), y)
      sub_dir += wtdg
 endif

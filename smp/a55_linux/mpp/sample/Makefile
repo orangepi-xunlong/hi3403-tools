@@ -3,7 +3,7 @@ ifeq ($(PARAM_FILE), )
     include $(PARAM_FILE)
 endif
 
-target=$(shell ls -d */ | sed "s;/;;g" | grep -v "common\|aisr\|avs\|mcf\|PHOTO\|heif\|hnr\|uvc\|scene_auto\|svc_rate_auto\|hy_s0603")
+target=$(shell ls -d */ | sed "s;/;;g" | grep -v "common\|aisr\|avs\|mcf\|PHOTO\|heif\|hnr\|uvc\|scene_auto\|svc_rate_auto\|hy_s0603\|pqtool")
 
 target_clean=$(addsuffix _clean,$(target))
 

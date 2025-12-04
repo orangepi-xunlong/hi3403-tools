@@ -1551,7 +1551,9 @@ static td_s32 sample_gfbg_start_vo(vo_device_info *vo_dev_info)
     /* step 1(start vo):  start vo device. */
     pub_attr.intf_type = gfbg_vo_intf_type;
     pub_attr.intf_sync = OT_VO_OUT_1080P60;
-    pub_attr.bg_color = COLOR_RGB_BLUE;
+    //pub_attr.bg_color = COLOR_RGB_BLUE;
+    pub_attr.bg_color = COLOR_RGB_WHITE;
+
     ret = sample_comm_vo_get_width_height(pub_attr.intf_sync, &size.width, &size.height, &vo_frm_rate);
     if (ret != TD_SUCCESS) {
         sample_print("get vo width and height failed with %d!\n", ret);

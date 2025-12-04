@@ -56,3 +56,5 @@ components/boot/image_map/oem/tool/__pycache__/oem_build.cpython-310.pyc
 components/boot/image_map/oem/tool/__pycache__/oem_config.cpython-310.pyc
 components/boot/image_map/oem/tool/__pycache__/tee_build.cpython-310.pyc
 smp/a55_linux/mpp/out/init/include/svp_npu
+components/boot/image_map/.reg
+tools/pc/uboot_tools/ss928v100_reg_info.bin

@@ -568,7 +568,7 @@ int ot_irq_wait_irq(uintptr_t arg, void *private_data)
     osal_copy_from_user(&user_dev, para->dev, sizeof(ot_irq_arg));
     irq_node = get_list_node(para->irq_num, para->dev);
     if (irq_node == NULL || irq_node->irq_attr.enable_flag == 0) {
-        ot_irq_trace("[%s,line:%d]irq_num:%d not enable\n", OT_IRQ_PFX, __LINE__, para->irq_num);
+        //ot_irq_trace("[%s,line:%d]irq_num:%d not enable\n", OT_IRQ_PFX, __LINE__, para->irq_num);
         return -1;
     }
 retry:

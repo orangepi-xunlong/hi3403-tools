@@ -753,6 +753,8 @@ static void opiaifly_pin_mux(void)
 {
     void *iocfg2_base = sys_config_get_reg_iocfg2();
 
+    i2c_pin_mux(PIN_MUX_I2C_0); /* i2c0 for rtc and tp */
+
     sys_writel(iocfg2_base + 0x0100, 0x1205); /* pwm fan PWM0_OUT14_0_P */
 
     sys_writel(iocfg2_base + 0x012C, 0x1200); /* ap6256 wifi poweron GPIO11_0 */
@@ -774,7 +776,6 @@ static void gpio_pin_mux(void)
     sys_writel(iocfg2_base + 0x00E0, 0x1200); /* 40pin-7  GPIO0_4  */
     sys_writel(iocfg2_base + 0x0134, 0x1200); /* 40pin-11 GPIO11_2 */
     sys_writel(iocfg2_base + 0x0138, 0x1200); /* 40pin-13 GPIO11_3 */
-    sys_writel(iocfg2_base + 0x0044, 0x1200); /* 40pin-15 GPIO2_1  */
     sys_writel(iocfg2_base + 0x0160, 0x1200); /* 40pin-19 GPIO12_5 */
     sys_writel(iocfg2_base + 0x015C, 0x1200); /* 40pin-21 GPIO12_4 */
     sys_writel(iocfg2_base + 0x0164, 0x1200); /* 40pin-23 GPIO12_6 */
@@ -784,20 +785,22 @@ static void gpio_pin_mux(void)
     sys_writel(iocfg2_base + 0x0180, 0x1201); /* 40pin-33 GPIO13_5 */
     sys_writel(iocfg2_base + 0x0184, 0x1201); /* 40pin-35 GPIO13_6 */
     sys_writel(iocfg2_base + 0x00F8, 0x1201); /* 40pin-37 GPIO9_7  */
-
     sys_writel(iocfg2_base + 0x0074, 0x1200); /* 40pin-8  GPIO6_1  */
     sys_writel(iocfg2_base + 0x0070, 0x1200); /* 40pin-10 GPIO6_0  */
     sys_writel(iocfg2_base + 0x0078, 0x1200); /* 40pin-12 GPIO6_2  */
-    sys_writel(iocfg2_base + 0x0048, 0x1200); /* 40pin-16 GPIO2_2  */
-    sys_writel(iocfg2_base + 0x007C, 0x1200); /* 40pin-18 GPIO6_3  */
     sys_writel(iocfg2_base + 0x0108, 0x1201); /* 40pin-22 GPIO10_3 */
     sys_writel(iocfg2_base + 0x0158, 0x1200); /* 40pin-24 GPIO12_3 */
     sys_writel(iocfg2_base + 0x0154, 0x1200); /* 40pin-26 GPIO12_2 */
     sys_writel(iocfg2_base + 0x01E0, 0x1200); /* 40pin-28 GPIO16_5 */
-    sys_writel(iocfg2_base + 0x003C, 0x1200); /* 40pin-32 GPIO1_7  */
-    sys_writel(iocfg2_base + 0x0040, 0x1200); /* 40pin-36 GPIO2_0  */
-    //sys_writel(iocfg2_base + 0x0140, 0x1100); // 40pin-38 GPIO11_5
-    //sys_writel(iocfg2_base + 0x013C, 0x1100); // 40pin-40 GPIO11_4
+    sys_writel(iocfg2_base + 0x007C, 0x1200); /* 40pin-18 GPIO6_3  */
+
+    //sys_writel(iocfg2_base + 0x0048, 0x1200); /* 40pin-16 GPIO2_2  */
+    //sys_writel(iocfg2_base + 0x0044, 0x1200); /* 40pin-15 GPIO2_1  */
+    //sys_writel(iocfg2_base + 0x003C, 0x1200); /* 40pin-32 GPIO1_7  */
+    //sys_writel(iocfg2_base + 0x0040, 0x1200); /* 40pin-36 GPIO2_0  */
+
+    /* sys_writel(iocfg2_base + 0x0140, 0x1100); */ // 40pin-38 GPIO11_5
+    /* sys_writel(iocfg2_base + 0x013C, 0x1100); */ // 40pin-40 GPIO11_4
 }
 
 void pin_mux(void)
@@ -824,7 +827,6 @@ void pin_mux(void)
     vo_pin_mux(vo_intf_type);
 
     if (i2c_en != 0) {
-        i2c_pin_mux(PIN_MUX_I2C_0);
         i2c_pin_mux(PIN_MUX_I2C_2);
         i2c_pin_mux(PIN_MUX_I2C_3);
         i2c_pin_mux(PIN_MUX_I2C_5);

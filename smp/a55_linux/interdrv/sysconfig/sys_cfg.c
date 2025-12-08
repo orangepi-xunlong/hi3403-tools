@@ -106,7 +106,7 @@ static int g_vo_intf_type = VO_MIPI_TX_MODE;
 /* bt.1120 bt.656 mipi_tx rgb_6bit rgb_8bit rgb_16bit rgb_18bit rgb_24bit */
 static char g_vo_intf[VO_INTF_NAME_LEN] = VO_INTF_NAME_MIPI_TX;
 static int g_hdmi_en = 1;
-static int g_i2c_en = 1;
+static int g_i2c_en = 0;
 static int g_pwm_en = 0;
 static int g_gpio_en = 0;
 static int g_uart_en = 0;

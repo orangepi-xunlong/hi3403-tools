@@ -99,6 +99,32 @@ static combo_dev_attr_t g_mipi_4lane_chn0_sensor_hy_s0603_12bit_8m_nowdr_dev2_at
     }
 };
 
+/* imx219 4M 12bit linear: 2 lane on MIPI_RX1 (devno=2, lane 4/6) */
+static combo_dev_attr_t g_mipi_2lane_chn2_sensor_imx219_12bit_4m_nowdr_attr = {
+    .devno = 2, /* dev2 */
+    .input_mode = INPUT_MODE_MIPI,
+    .data_rate  = MIPI_DATA_RATE_X1,
+    .img_rect   = {0, 0, 3280, 2464},
+    .mipi_attr = {
+        DATA_TYPE_RAW_12BIT,
+        OT_MIPI_WDR_MODE_NONE,
+        {4, 6, -1, -1, -1, -1, -1, -1}
+    }
+};
+
+/* sc4336 4M 10bit linear: same CAM0 socket as imx219, 2 lane on MIPI_RX1 (devno=2, lane 4/6) */
+static combo_dev_attr_t g_mipi_2lane_chn2_sensor_sc4336_10bit_4m_nowdr_attr = {
+    .devno = 2, /* dev2 */
+    .input_mode = INPUT_MODE_MIPI,
+    .data_rate  = MIPI_DATA_RATE_X1,
+    .img_rect   = {0, 0, 2560, 1440},
+    .mipi_attr = {
+        DATA_TYPE_RAW_10BIT,
+        OT_MIPI_WDR_MODE_NONE,
+        {4, 6, -1, -1, -1, -1, -1, -1}
+    }
+};
+
 static combo_dev_attr_t g_mipi_4lane_chn0_sensor_hy_s0603_10bit_8m_wdr2to1_attr = {
     .devno = 0,
     .input_mode = INPUT_MODE_MIPI,
@@ -124,6 +150,16 @@ static td_void sample_comm_vi_get_mipi_attr(sample_sns_type sns_type, combo_dev_
             ob_height = OB_HEIGHT_END;
             (td_void)memcpy_s(combo_attr, sizeof(combo_dev_attr_t),
                 &g_mipi_4lane_chn0_sensor_hy_s0603_10bit_8m_wdr2to1_attr, sizeof(combo_dev_attr_t));
+            break;
+
+        case SONY_IMX219_MIPI_4M_30FPS_12BIT:
+            (td_void)memcpy_s(combo_attr, sizeof(combo_dev_attr_t),
+                &g_mipi_2lane_chn2_sensor_imx219_12bit_4m_nowdr_attr, sizeof(combo_dev_attr_t));
+            break;
+
+        case SMARTSENS_SC4336_MIPI_4M_30FPS_10BIT:
+            (td_void)memcpy_s(combo_attr, sizeof(combo_dev_attr_t),
+                &g_mipi_2lane_chn2_sensor_sc4336_10bit_4m_nowdr_attr, sizeof(combo_dev_attr_t));
             break;
 
         default:
@@ -162,6 +198,11 @@ static td_void sample_comm_vi_get_mipi_attr_by_dev_id(sample_sns_type sns_type, 
                 (td_void)memcpy_s(combo_attr, sizeof(combo_dev_attr_t),
                     &g_mipi_4lane_chn0_sensor_hy_s0603_12bit_8m_nowdr_dev2_attr, sizeof(combo_dev_attr_t));
             }
+            break;
+
+        case SMARTSENS_SC4336_MIPI_4M_30FPS_10BIT:
+            (td_void)memcpy_s(combo_attr, sizeof(combo_dev_attr_t),
+                &g_mipi_2lane_chn2_sensor_sc4336_10bit_4m_nowdr_attr, sizeof(combo_dev_attr_t));
             break;
 
         default:
@@ -239,6 +280,16 @@ td_void sample_comm_vi_get_size_by_sns_type(sample_sns_type sns_type, ot_size *s
         case HY_S0603_MIPI_8M_30FPS_10BIT_WDR2TO1:
             size->width = WIDTH_3840;
             size->height = HEIGHT_2160;
+            break;
+
+        case SONY_IMX219_MIPI_4M_30FPS_12BIT:
+            size->width = 3280;
+            size->height = 2464;
+            break;
+
+        case SMARTSENS_SC4336_MIPI_4M_30FPS_10BIT:
+            size->width = 2560;
+            size->height = 1440;
             break;
 
         default:

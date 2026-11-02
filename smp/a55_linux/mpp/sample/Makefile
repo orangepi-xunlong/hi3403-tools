@@ -28,7 +28,14 @@ iniparser_clean:
 	@echo "~~~~~~~~~~Start clean $(subst _clean,,$@)~~~~~~~~~~"
 	@cd $(OPEN_SOURCE_PATH)/iniparser && make clean
 
-$(target):common
+# sensor lib dirs produce libsns_*.a linked by every sample, build them first
+sensor_lib_dirs=ov5647 sc4336 sony_imx219
+target_rest=$(filter-out $(sensor_lib_dirs),$(target))
+
+$(sensor_lib_dirs):common
+	@echo "~~~~~~~~~~Start build $@~~~~~~~~~~"
+	@cd $@ && make
+$(target_rest):common $(sensor_lib_dirs)
 	@echo "~~~~~~~~~~Start build $@~~~~~~~~~~"
 	@cd $@ && make
 $(target_clean):

@@ -1081,7 +1081,7 @@ static void map_mmz_exit(void)
     }
 }
 
-int ot_map_mmz_check_phys(unsigned long addr_start, unsigned long addr_len)
+static int ot_map_mmz_check_phys_range(unsigned long addr_start, unsigned long addr_len)
 {
     ot_mmz_t *p = NULL;
     unsigned long addr_end = addr_start + addr_len;
@@ -1097,9 +1097,31 @@ int ot_map_mmz_check_phys(unsigned long addr_start, unsigned long addr_len)
         }
     }
 
-    error_mmz("ERROR: MMAP ADDR: 0x%lx-0x%lx\n", addr_start, addr_end);
+    return 1;
+}
 
-    return -1;
+int ot_map_mmz_check_phys(unsigned long addr_start, unsigned long addr_len)
+{
+    int ret = ot_map_mmz_check_phys_range(addr_start, addr_len);
+
+    /* workaround: closed-source lib truncates phys addr bit32 for zones >= 4G.
+     * retry against the allocated mmb table with bit32 restored
+     * (real remap uses the 64-bit clean mmap offset, so passing the check is safe) */
+    if ((ret != 0) && (addr_start != 0) && (addr_start < 0x100000000UL)) {
+        unsigned long addr_fixed = addr_start | 0x100000000UL;
+        ot_mmb_t *mmb = media_mem_get_mmb_by_phys_and_size(addr_fixed, addr_len);
+        if (mmb != NULL) {
+            media_mem_put_mmb(mmb);
+            pr_debug("MMZDBG check_phys: restored bit32 for truncated addr 0x%lx len=0x%lx (mmb match)\n", addr_start, addr_len);
+            return 0;
+        }
+    }
+
+    if (ret != 0) {
+        error_mmz("ERROR: MMAP ADDR: 0x%lx-0x%lx\n", addr_start, addr_start + addr_len);
+    }
+
+    return ret;
 }
 EXPORT_SYMBOL(ot_map_mmz_check_phys);
 

@@ -16,6 +16,8 @@
 
 #include "sample_svp_npu_process.h"
 #include <pthread.h>
+#include <time.h>
+#include <stdlib.h>
 #include <sys/prctl.h>
 #include "svp_acl_rt.h"
 #include "svp_acl.h"
@@ -445,6 +447,252 @@ static td_void sample_svp_npu_acl_pause(td_void)
     if (g_svp_npu_terminate_signal == TD_TRUE) {
         return;
     }
+}
+
+
+/* ==================== NPU TOPS 算力基准 ==================== */
+/* ResNet-50 (Caffe v1, 224x224) 每样本 MAC 总数，逐层提取自 resnet50.om
+ * 内嵌层表（conv1 7x7/2 + 52 conv + fc1000），与 ResNet 论文 3.8 GFLOPs 一致 */
+#define SAMPLE_SVP_NPU_TOPS_MACS_PER_SAMPLE 3855925248ULL
+#define SAMPLE_SVP_NPU_TOPS_ITER_NUM        200
+#define SAMPLE_SVP_NPU_TOPS_WARMUP_NUM      20
+
+static td_double sample_svp_npu_tops_get_time(td_void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (td_double)ts.tv_sec + (td_double)ts.tv_nsec / 1.0e9;
+}
+
+/* function : NPU 算力(TOPS)基准测试, 模型/MAC 数/输入文件由调用方给定 */
+td_void sample_svp_npu_acl_tops_benchmark(td_u32 batch, const td_char *model_path,
+    const td_char *src_file, td_u64 macs_per_sample, td_bool is_yolo)
+{
+    td_s32 ret;
+    td_u32 i;
+    const td_u32 model_idx = 0;
+    const td_char *acl_config_path = "";
+    const td_char *om_model_path = model_path;
+    const td_char *srcs[2] = { src_file, src_file }; /* rpn_data 会被 set_threshold 覆盖 */
+    td_double t0, t1, total, min_t, max_t, avg_ms, gops, gops_best;
+    td_double *lat = TD_NULL;
+
+    g_svp_npu_terminate_signal = TD_FALSE;
+
+    ret = sample_svp_npu_acl_init(acl_config_path, TD_FALSE);
+    sample_svp_check_exps_return_void(ret != TD_SUCCESS, SAMPLE_SVP_ERR_LEVEL_ERROR, "init failed!\n");
+
+    ret = sample_common_svp_npu_load_model(om_model_path, model_idx, TD_FALSE);
+    sample_svp_check_exps_goto(ret != TD_SUCCESS, process_end0, SAMPLE_SVP_ERR_LEVEL_ERROR,
+        "load model failed!\n");
+
+    g_svp_npu_task[0].cfg.max_batch_num = batch;
+    g_svp_npu_task[0].cfg.dynamic_batch_num = batch;
+    g_svp_npu_task[0].cfg.total_t = 0;
+    g_svp_npu_task[0].cfg.is_cached = TD_FALSE;
+    g_svp_npu_task[0].cfg.model_idx = model_idx;
+
+    ret = sample_svp_npu_acl_init_task(1, TD_FALSE, 0);
+    sample_svp_check_exps_goto(ret != TD_SUCCESS, process_end1, SAMPLE_SVP_ERR_LEVEL_ERROR,
+        "init task failed!\n");
+
+    if (is_yolo == TD_TRUE) {
+        /* yolov5/7/8 输入为 NV12(AIPP), 公共 get_input_data 按 dims 读文件不适配, 直接填充 buffer */
+        td_u8 *virt = TD_NULL;
+        td_u32 bsize = 0, bstride = 0;
+        td_u32 real_in = 0;
+        ret = sample_common_svp_npu_get_input_data_buffer_info(&g_svp_npu_task[0], 0, &virt, &bsize, &bstride);
+        sample_svp_check_exps_goto(ret != TD_SUCCESS, process_end2, SAMPLE_SVP_ERR_LEVEL_ERROR,
+            "get input buffer info failed!\n");
+        for (i = 0; i < bsize; i++) {
+            virt[i] = (td_u8)(i * 31 + 17);
+        }
+        /* yolov5/7 含 rpn_data 输入(真实输入数=2), yolov8 纯卷积无 RPN(真实输入数=1) */
+        ret = sample_common_svp_npu_get_real_input_num(model_idx, &real_in);
+        sample_svp_check_exps_goto(ret != TD_SUCCESS, process_end2, SAMPLE_SVP_ERR_LEVEL_ERROR,
+            "get real input num failed!\n");
+        if (real_in == 2) {
+            ret = sample_common_svp_npu_set_threshold(&g_svp_npu_yolo_threshold[5], 1, &g_svp_npu_task[0]);
+            sample_svp_check_exps_goto(ret != TD_SUCCESS, process_end2, SAMPLE_SVP_ERR_LEVEL_ERROR,
+                "set threshold failed!\n");
+        }
+    } else {
+        ret = sample_common_svp_npu_get_input_data(srcs, 1, &g_svp_npu_task[0]);
+        sample_svp_check_exps_goto(ret != TD_SUCCESS, process_end2, SAMPLE_SVP_ERR_LEVEL_ERROR,
+            "get data failed!\n");
+    }
+
+    ret = sample_common_svp_npu_set_dynamic_batch(&g_svp_npu_task[0]);
+    sample_svp_check_exps_goto(ret != TD_SUCCESS, process_end2, SAMPLE_SVP_ERR_LEVEL_ERROR,
+        "set dynamic batch failed!\n");
+
+    /* 结果正确性抽查: 执行一次并打印 top5, 证明基准期间 NPU 输出有效 */
+    ret = sample_common_svp_npu_model_execute(&g_svp_npu_task[0]);
+    sample_svp_check_exps_goto(ret != TD_SUCCESS, process_end2, SAMPLE_SVP_ERR_LEVEL_ERROR,
+        "execute failed!\n");
+    (td_void)sample_common_svp_npu_output_classification_result(&g_svp_npu_task[0]);
+
+    for (i = 0; i < SAMPLE_SVP_NPU_TOPS_WARMUP_NUM; i++) {
+        ret = sample_common_svp_npu_model_execute(&g_svp_npu_task[0]);
+        sample_svp_check_exps_goto(ret != TD_SUCCESS, process_end2, SAMPLE_SVP_ERR_LEVEL_ERROR,
+            "warmup execute failed!\n");
+    }
+
+    lat = (td_double *)malloc(sizeof(td_double) * SAMPLE_SVP_NPU_TOPS_ITER_NUM);
+    sample_svp_check_exps_goto(lat == TD_NULL, process_end2, SAMPLE_SVP_ERR_LEVEL_ERROR,
+        "malloc failed!\n");
+
+    total = 0.0;
+    min_t = 1.0e30;
+    max_t = 0.0;
+    for (i = 0; i < SAMPLE_SVP_NPU_TOPS_ITER_NUM; i++) {
+        t0 = sample_svp_npu_tops_get_time();
+        ret = sample_common_svp_npu_model_execute(&g_svp_npu_task[0]);
+        t1 = sample_svp_npu_tops_get_time();
+        sample_svp_check_exps_goto(ret != TD_SUCCESS, process_end2, SAMPLE_SVP_ERR_LEVEL_ERROR,
+            "execute failed!\n");
+        lat[i] = t1 - t0;
+        total += lat[i];
+        if (lat[i] < min_t) {
+            min_t = lat[i];
+        }
+        if (lat[i] > max_t) {
+            max_t = lat[i];
+        }
+    }
+
+    avg_ms = total / SAMPLE_SVP_NPU_TOPS_ITER_NUM * 1000.0;
+    gops = (td_double)macs_per_sample * 2.0 * batch * SAMPLE_SVP_NPU_TOPS_ITER_NUM /
+        total / 1.0e9;
+    gops_best = (td_double)macs_per_sample * 2.0 * batch / min_t / 1.0e9;
+    printf("\n=============== NPU TOPS benchmark (ResNet-50) ===============\n");
+    printf("model: %s, batch=%u, iters=%u, warmup=%u\n", om_model_path, batch,
+        SAMPLE_SVP_NPU_TOPS_ITER_NUM, SAMPLE_SVP_NPU_TOPS_WARMUP_NUM);
+    printf("ops/inference: %llu MACs x2 = %.3f GOps\n",
+        (unsigned long long)(macs_per_sample * batch),
+        (td_double)macs_per_sample * 2.0 * batch / 1.0e9);
+    printf("latency avg/min/max: %.3f / %.3f / %.3f ms\n", avg_ms, min_t * 1000.0, max_t * 1000.0);
+    printf("throughput: %.1f infer/s -> %.0f samples/s\n",
+        1000.0 / avg_ms, (td_double)batch * 1000.0 / avg_ms);
+    printf("compute rate: %.2f GOPS = %.3f TOPS (avg), %.3f TOPS (best)\n",
+        gops, gops / 1000.0, gops_best / 1000.0);
+    printf("==============================================================\n");
+    free(lat);
+process_end2:
+    (td_void)sample_svp_npu_acl_deinit_task(1, 0);
+process_end1:
+    (td_void)sample_common_svp_npu_unload_model(model_idx);
+process_end0:
+    (td_void)sample_svp_npu_acl_deinit();
+    (td_void)sample_svp_npu_acl_terminate();
+}
+
+/* ---- 多线程并发压测: 把 NPU 任务队列填满测持续算力 ---- */
+typedef struct {
+    td_u32 task_idx;
+    td_u32 iters;
+} sample_svp_npu_bench_thread_arg;
+
+static td_void *sample_svp_npu_bench_thread_loop(td_void *args)
+{
+    td_u32 i;
+    td_s32 ret;
+    sample_svp_npu_bench_thread_arg *arg = (sample_svp_npu_bench_thread_arg *)args;
+
+    ret = svp_acl_rt_set_device(g_svp_npu_dev_id);
+    if (ret != SVP_ACL_SUCCESS) {
+        sample_svp_trace_err("bench thread %u open device failed!\n", arg->task_idx);
+        return TD_NULL;
+    }
+    for (i = 0; i < arg->iters; i++) {
+        ret = sample_common_svp_npu_model_execute(&g_svp_npu_task[arg->task_idx]);
+        if (ret != SVP_ACL_SUCCESS) {
+            sample_svp_trace_err("bench thread %u execute failed!\n", arg->task_idx);
+            break;
+        }
+    }
+    (td_void)svp_acl_rt_reset_device(g_svp_npu_dev_id);
+    return TD_NULL;
+}
+
+/* function : 多线程并发 NPU 算力压测（resnet50 FP16, batch=1, 每线程独立 task） */
+td_void sample_svp_npu_acl_tops_benchmark_mt(td_u32 threads)
+{
+    td_s32 ret;
+    td_u32 i;
+    const td_u32 model_idx = 0;
+    const td_char *acl_config_path = "";
+    const td_char *src_file = "./data/image/3_224_224_batch_1.bgr";
+    const td_char *om_model_path = "./data/model/resnet50.om";
+    const td_u32 iters = 100;
+    pthread_t tids[SAMPLE_SVP_NPU_MAX_TASK_NUM] = {0};
+    sample_svp_npu_bench_thread_arg args[SAMPLE_SVP_NPU_MAX_TASK_NUM];
+    td_double t0, t1, gops;
+
+    if (threads > SAMPLE_SVP_NPU_MAX_TASK_NUM) {
+        threads = SAMPLE_SVP_NPU_MAX_TASK_NUM;
+    }
+    g_svp_npu_terminate_signal = TD_FALSE;
+
+    ret = sample_svp_npu_acl_init(acl_config_path, TD_FALSE);
+    sample_svp_check_exps_return_void(ret != TD_SUCCESS, SAMPLE_SVP_ERR_LEVEL_ERROR, "init failed!\n");
+
+    ret = sample_common_svp_npu_load_model(om_model_path, model_idx, TD_FALSE);
+    sample_svp_check_exps_goto(ret != TD_SUCCESS, process_end0, SAMPLE_SVP_ERR_LEVEL_ERROR,
+        "load model failed!\n");
+
+    for (i = 0; (td_u32)i < threads; i++) {
+        g_svp_npu_task[i].cfg.max_batch_num = 1;
+        g_svp_npu_task[i].cfg.dynamic_batch_num = 1;
+        g_svp_npu_task[i].cfg.total_t = 0;
+        g_svp_npu_task[i].cfg.is_cached = TD_FALSE;
+        g_svp_npu_task[i].cfg.model_idx = model_idx;
+    }
+    ret = sample_svp_npu_acl_init_task(threads, TD_TRUE, 0); /* 共享 work buf */
+    sample_svp_check_exps_goto(ret != TD_SUCCESS, process_end1, SAMPLE_SVP_ERR_LEVEL_ERROR,
+        "init task failed!\n");
+
+    for (i = 0; (td_u32)i < threads; i++) {
+        ret = sample_common_svp_npu_get_input_data(&src_file, 1, &g_svp_npu_task[i]);
+        sample_svp_check_exps_goto(ret != TD_SUCCESS, process_end2, SAMPLE_SVP_ERR_LEVEL_ERROR,
+            "get %u-th input failed!\n", i);
+    }
+
+    /* 预热 */
+    for (i = 0; i < 5; i++) {
+        ret = sample_common_svp_npu_model_execute(&g_svp_npu_task[0]);
+        sample_svp_check_exps_goto(ret != TD_SUCCESS, process_end2, SAMPLE_SVP_ERR_LEVEL_ERROR,
+            "warmup failed!\n");
+    }
+
+    t0 = sample_svp_npu_tops_get_time();
+    for (i = 0; (td_u32)i < threads; i++) {
+        args[i].task_idx = i;
+        args[i].iters = iters;
+        ret = pthread_create(&tids[i], TD_NULL, sample_svp_npu_bench_thread_loop, &args[i]);
+        sample_svp_check_exps_goto(ret != 0, process_end2, SAMPLE_SVP_ERR_LEVEL_ERROR,
+            "create thread %u failed!\n", i);
+    }
+    for (i = 0; (td_u32)i < threads; i++) {
+        (td_void)pthread_join(tids[i], TD_NULL);
+    }
+    t1 = sample_svp_npu_tops_get_time();
+
+    gops = (td_double)SAMPLE_SVP_NPU_TOPS_MACS_PER_SAMPLE * 2.0 * threads * iters / (t1 - t0) / 1.0e9;
+    printf("\n====== NPU TOPS stress benchmark (ResNet-50 x %u threads) ======\n", threads);
+    printf("total inferences: %u, wall time: %.3f s\n", threads * iters, t1 - t0);
+    printf("aggregate throughput: %.0f infer/s\n", (td_double)threads * iters / (t1 - t0));
+    printf("compute rate: %.2f GOPS = %.3f TOPS (sustained, %u-way concurrent)\n",
+        gops, gops / 1000.0, threads);
+    printf("===============================================================\n");
+
+process_end2:
+    (td_void)sample_svp_npu_acl_deinit_task(threads, 0);
+process_end1:
+    (td_void)sample_common_svp_npu_unload_model(model_idx);
+process_end0:
+    (td_void)sample_svp_npu_acl_deinit();
+    (td_void)sample_svp_npu_acl_terminate();
 }
 
 /* function : show the sample of svp npu resnet50 */

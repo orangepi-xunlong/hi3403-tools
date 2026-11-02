@@ -369,7 +369,7 @@ static struct fb_fix_screeninfo g_default_fix[GFBG_LAYER_TYPE_BUTT] = {
         .xpanstep = 1,
         .ypanstep = 1,
         .ywrapstep = 0,
-        .line_length = GFBG_4K_DEF_STRIDE,
+        .line_length = GFBG_4K_DEF_FB_STRIDE,
         .accel = FB_ACCEL_NONE,
         .mmio_len = 0,
         .mmio_start = 0,
@@ -431,19 +431,20 @@ static struct fb_fix_screeninfo g_default_fix[GFBG_LAYER_TYPE_BUTT] = {
  * See  : gfbg_open
  */
 static struct fb_var_screeninfo g_default_var[GFBG_LAYER_TYPE_BUTT] = {
-    /* for 4K layer */
+    /* for 4K layer: 桌面格式(GFBG_4K_DEF_FB_*), 任意首个 open 即为 Xorg 可用的
+     * 1080p ARGB8888, 与 sample_gfbg 的 FBIOPUT 形态一致(双缓冲) */
     {
-        .xres           = GFBG_4K_DEF_WIDTH,
-        .yres           = GFBG_4K_DEF_HEIGHT,
-        .xres_virtual   = GFBG_4K_DEF_WIDTH,
-        .yres_virtual   = GFBG_4K_DEF_HEIGHT,
+        .xres           = GFBG_4K_DEF_FB_WIDTH,
+        .yres           = GFBG_4K_DEF_FB_HEIGHT,
+        .xres_virtual   = GFBG_4K_DEF_FB_WIDTH,
+        .yres_virtual   = GFBG_4K_DEF_FB_VHEIGHT,
         .xoffset        = 0,
         .yoffset        = 0,
-        .bits_per_pixel = GFBG_DEF_DEPTH,
-        .red            = {10, 5, 0},
-        .green          = {5, 5, 0},
-        .blue           = {0, 5, 0},
-        .transp         = {15, 1, 0},
+        .bits_per_pixel = GFBG_4K_DEF_FB_DEPTH,
+        .red            = {16, 8, 0},
+        .green          = {8, 8, 0},
+        .blue           = {0, 8, 0},
+        .transp         = {24, 8, 0},
         .activate       = FB_ACTIVATE_NOW,
         .pixclock       = -1, /* pixel clock in ps (pico seconds) */
         .left_margin    = 0, /* time from sync to picture   */
@@ -1917,6 +1918,15 @@ static td_s32 gfbg_open_start(struct fb_info *info)
 
         /* gfbg compress init */
         gfbg_open_init_compress(info);
+
+        /* 首个 open 使能显示前清零显存: probe 阶段的 TDE 清零(gfbg_fill_data)
+         * 依赖 ot_tde 就绪且返回值未检查, 失败时残留 MMZ 脏数据; 随后
+         * gfbg_open_init_finish 直接 SHOW=TRUE+使能层, 脏数据上屏表现为
+         * 开机闪白/花屏, 直到使用者自己 memset 为止. 此处 CPU memset 兜底 */
+        if ((gfbg_get_screen_base(info) != TD_NULL) && (gfbg_get_smem_len(info) != 0)) {
+            (td_void)memset_s(gfbg_get_screen_base(info), gfbg_get_smem_len(info), 0,
+                              gfbg_get_smem_len(info));
+        }
 
         /* gfbg set callback and init finish */
         gfbg_open_init_finish(info);

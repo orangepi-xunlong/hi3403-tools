@@ -24,41 +24,28 @@
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <sys/ioctl.h>
+#include <errno.h>
 
 #include "sample_comm.h"
+#include "vio_bridge.h"
 #include "sample_ipc.h"
 #include "securec.h"
 #include "ot_common_dis.h"
 #include "ss_mpi_vi.h"
+#include "ss_mpi_awb.h"
 #include "sdk_module_init.h"
 static volatile sig_atomic_t g_sig_flag = 0;
 
-#define X_ALIGN 16
-#define Y_ALIGN 2
-#define out_ratio_1(x) ((x) / 3)
-#define out_ratio_2(x) ((x) * 2 / 3)
-#define out_ratio_3(x) ((x) / 2)
+/* sc4336 case debug prints (live AWB status / raw dump info): 0=off 1=on */
+#define SAMPLE_VIO_SC4336_DBG 0
+
 #define check_digit(x) ((x) >= '0' && (x) <= '9')
 
 #define VB_RAW_CNT_NONE     0
 #define VB_LINEAR_RAW_CNT   5
 #define VB_WDR_RAW_CNT      8
-#define VB_MULTI_RAW_CNT    15
 #define VB_YUV_ROUTE_CNT    10
 #define VB_DOUBLE_YUV_CNT   15
-#define VB_MULTI_YUV_CNT    30
-
-static td_u16 g_lmf_coef[128] = {
-    0, 15, 31, 47, 63, 79, 95, 111, 127, 143, 159, 175,
-    191, 207, 223, 239, 255, 271, 286, 302, 318, 334, 350, 365, 381, 397, 412,
-    428, 443, 459, 474, 490, 505, 520, 536, 551, 566, 581, 596, 611, 626, 641,
-    656, 670, 685, 699, 713, 728, 742, 756, 769, 783, 797, 810, 823, 836, 848,
-    861, 873, 885, 896, 908, 919, 929, 940, 950, 959, 969, 984, 998, 1013, 1027,
-    1042, 1056, 1071, 1085, 1100, 1114, 1129, 1143, 1158, 1172, 1187, 1201, 1215,
-    1230, 1244, 1259, 1273, 1288, 1302, 1317, 1331, 1346, 1360, 1375, 1389, 1404,
-    1418, 1433, 1447, 1462, 1476, 1491, 1505, 1519, 1534, 1548, 1563, 1577, 1592,
-    1606, 1621, 1635, 1650, 1664, 1679, 1693, 1708, 1722, 1737, 1751, 1766, 1780, 1795, 1809, 1823, 1838
-};
 
 static sample_vo_cfg g_vo_cfg = {
     .vo_dev            = SAMPLE_VO_DEV_UHD,
@@ -89,22 +76,6 @@ static sample_comm_venc_chn_param g_venc_chn_param = {
     },
     .type                 = OT_PT_H265,
     .rc_mode              = SAMPLE_RC_VBR,
-};
-
-static sample_vi_fpn_calibration_cfg g_calibration_cfg = {
-    .threshold     = 4095, /* 4095 is a number */
-    .frame_num     = 16,   /* 16 is a number */
-    .fpn_type      = OT_ISP_FPN_TYPE_FRAME,
-    .pixel_format  = OT_PIXEL_FORMAT_RGB_BAYER_16BPP,
-    .compress_mode = OT_COMPRESS_MODE_NONE,
-};
-
-static sample_vi_fpn_correction_cfg g_correction_cfg = {
-    .op_mode       = OT_OP_MODE_AUTO,
-    .fpn_type      = OT_ISP_FPN_TYPE_FRAME,
-    .strength      = 0,
-    .pixel_format  = OT_PIXEL_FORMAT_RGB_BAYER_16BPP,
-    .compress_mode = OT_COMPRESS_MODE_NONE,
 };
 
 static td_void sample_get_char(td_void)
@@ -162,16 +133,22 @@ td_void sample_vio_init_mem_share(td_void)
 }
 #endif
 
-static td_s32 sample_vio_sys_init(ot_vi_vpss_mode_type mode_type, ot_vi_video_mode video_mode,
-    td_u32 yuv_cnt, td_u32 raw_cnt)
+/* sensor type auto-identified by chip id at startup, defaults to SENSOR0_TYPE;
+ * all cases read this instead of the compile-time macro so a swapped module
+ * just works without recompiling */
+static sample_sns_type g_sample_vio_sns_type = SENSOR0_TYPE;
+
+/* same as sample_vio_sys_init, but size the VB pools by an explicit sensor type
+ * (mixed-sensor cases must size for the biggest sensor, not the auto-detected one) */
+static td_s32 sample_vio_sys_init_size(ot_vi_vpss_mode_type mode_type, ot_vi_video_mode video_mode,
+    td_u32 yuv_cnt, td_u32 raw_cnt, sample_sns_type size_sns_type)
 {
     td_s32 ret;
     ot_size size;
     ot_vb_cfg vb_cfg;
     td_u32 supplement_config;
-    sample_sns_type sns_type = SENSOR0_TYPE;
 
-    sample_comm_vi_get_size_by_sns_type(sns_type, &size);
+    sample_comm_vi_get_size_by_sns_type(size_sns_type, &size);
     sample_vi_get_default_vb_config(&size, &vb_cfg, video_mode, yuv_cnt, raw_cnt);
 
     supplement_config = OT_VB_SUPPLEMENT_BNR_MOT_MASK;
@@ -192,7 +169,13 @@ static td_s32 sample_vio_sys_init(ot_vi_vpss_mode_type mode_type, ot_vi_video_mo
     return TD_SUCCESS;
 }
 
-static td_s32 sample_vio_start_vpss(ot_vpss_grp grp, ot_size *in_size)
+static td_s32 sample_vio_sys_init(ot_vi_vpss_mode_type mode_type, ot_vi_video_mode video_mode,
+    td_u32 yuv_cnt, td_u32 raw_cnt)
+{
+    return sample_vio_sys_init_size(mode_type, video_mode, yuv_cnt, raw_cnt, g_sample_vio_sns_type);
+}
+
+static td_s32 sample_vio_start_vpss(ot_vpss_grp grp, const ot_size *in_size)
 {
     td_s32 ret;
     ot_low_delay_info low_delay_info;
@@ -231,15 +214,15 @@ static td_void sample_vio_stop_vpss(ot_vpss_grp grp)
     sample_common_vpss_stop(grp, chn_enable, OT_VPSS_MAX_PHYS_CHN_NUM);
 }
 
-static td_s32 sample_vio_start_venc(ot_venc_chn venc_chn[], td_u32 chn_num, const ot_size *in_size)
+/* in_sizes: one size per venc chn (mixed-sensor cases encode each sensor at its own size) */
+static td_s32 sample_vio_start_venc(ot_venc_chn venc_chn[], td_u32 chn_num, const ot_size *in_sizes)
 {
     td_s32 i, ret;
 
-    g_venc_chn_param.venc_size.width  = in_size->width;
-    g_venc_chn_param.venc_size.height = in_size->height;
-    g_venc_chn_param.size = sample_comm_sys_get_pic_enum(in_size);
-
     for (i = 0; i < (td_s32)chn_num; i++) {
+        g_venc_chn_param.venc_size.width  = in_sizes[i].width;
+        g_venc_chn_param.venc_size.height = in_sizes[i].height;
+        g_venc_chn_param.size = sample_comm_sys_get_pic_enum(&in_sizes[i]);
         ret = sample_comm_venc_start(venc_chn[i], &g_venc_chn_param);
         if (ret != TD_SUCCESS) {
             goto exit;
@@ -271,6 +254,10 @@ static td_void sample_vio_stop_venc(ot_venc_chn venc_chn[], td_u32 chn_num)
     }
 }
 
+/* Some sinks don't declare 1080P30 (vic 34) in their EDID and can't sync to it
+ * (black screen), e.g. RTK panels; sample_comm_vo_start_vo() now falls back to
+ * the sink-declared 60Hz variant via sample_comm_vo_adapt_sync_to_sink(). */
+
 static td_s32 sample_vio_start_vo(sample_vo_mode vo_mode)
 {
     g_vo_cfg.vo_mode = vo_mode;
@@ -283,7 +270,8 @@ static td_void sample_vio_stop_vo(td_void)
     sample_comm_vo_stop_vo(&g_vo_cfg);
 }
 
-static td_s32 sample_vio_start_venc_and_vo(ot_vpss_grp vpss_grp[], td_u32 grp_num, const ot_size *in_size)
+/* in_sizes: one size per grp, same order as vpss_grp (single-sensor cases pass &one_size) */
+static td_s32 sample_vio_start_venc_and_vo(ot_vpss_grp vpss_grp[], td_u32 grp_num, const ot_size *in_sizes)
 {
     td_u32 i;
     td_s32 ret;
@@ -302,7 +290,7 @@ static td_s32 sample_vio_start_venc_and_vo(ot_vpss_grp vpss_grp[], td_u32 grp_nu
         goto start_vo_failed;
     }
 
-    ret = sample_vio_start_venc(venc_chn, grp_num, in_size);
+    ret = sample_vio_start_venc(venc_chn, grp_num, in_sizes);
     if (ret != TD_SUCCESS) {
         goto start_venc_failed;
     }
@@ -334,6 +322,34 @@ static td_void sample_vio_stop_venc_and_vo(ot_vpss_grp vpss_grp[], td_u32 grp_nu
 
     sample_vio_stop_venc(venc_chn, grp_num);
     sample_vio_stop_vo();
+}
+
+/* ===== case 8: v4l2 loopback preview (vpss chn0 -> /dev/videoN) =====
+ * pipeline lives in sample/common/vio_bridge.c; this case wraps it with its
+ * own sys_init/sys_exit for standalone testing (desktop use is via the
+ * embedded bridge in sample_gfbg) */
+
+static td_s32 sample_vio_sys_init_loopback(ot_vi_vpss_mode_type mode_type, ot_vi_video_mode video_mode)
+{
+    td_s32 ret;
+    ot_size size;
+    ot_vb_cfg vb_cfg;
+    sample_sns_type sns_type = SENSOR0_TYPE;
+
+    sample_comm_vi_get_size_by_sns_type(sns_type, &size);
+    sample_vio_bridge_get_vb_config(&size, &vb_cfg);
+
+    ret = sample_comm_sys_init_with_vb_supplement(&vb_cfg, OT_VB_SUPPLEMENT_BNR_MOT_MASK);
+    if (ret != TD_SUCCESS) {
+        return TD_FAILURE;
+    }
+
+    ret = sample_comm_vi_set_vi_vpss_mode(mode_type, video_mode);
+    if (ret != TD_SUCCESS) {
+        return TD_FAILURE;
+    }
+
+    return TD_SUCCESS;
 }
 
 static td_void sample_vio_print_vi_mode_list(td_bool is_wdr_mode)
@@ -449,21 +465,37 @@ static td_void sample_vio_get_vi_vpss_mode(ot_vi_vpss_mode_type *mode_type, ot_v
     sample_vio_get_vb_blk_num_by_char(ch, yuv_cnt, raw_cnt, is_wdr_mode);
 }
 
+/* camera route: 0 = MIPI_RX0(i2c3, lane 0/2, divide mode 0), 1 = MIPI_RX1(i2c0, lane 4/6, divide mode 2);
+ * -1 = auto detect at startup by probing the i2c buses for the sensor answer */
+static td_s32 g_sample_vio_route = -1;
+static td_bool g_sample_vio_route_pinned = TD_FALSE; /* user passed argv rx, not auto-detected */
+
+static td_void sample_vio_apply_rx0_cfg(sample_vi_cfg *vi_cfg);
+
 static td_void sample_vi_get_two_sensor_vi_cfg(sample_sns_type sns_type, sample_vi_cfg *vi_cfg0, sample_vi_cfg *vi_cfg1)
 {
-    const ot_vi_dev vi_dev = 2; /* dev2 for sensor1 */
+    const ot_vi_dev vi_dev = 2; /* dev2 for sensor1 (MIPI_RX1) */
     const ot_vi_pipe vi_pipe = 1; /* dev2 bind pipe1 */
 
     sample_comm_vi_get_default_vi_cfg(sns_type, vi_cfg0);
     sample_comm_vi_get_default_vi_cfg(sns_type, vi_cfg1);
 
-    vi_cfg0->mipi_info.divide_mode = LANE_DIVIDE_MODE_1;
+    /* sensor0: always MIPI_RX0 in two-sensor mode, devno=0, lane0/2, i2c3 */
+    g_sample_vio_route = 0; /* pin RX0 for sensor0 */
+    sample_vio_apply_rx0_cfg(vi_cfg0);
+    /* divide_mode 是 MIPI RX 全局 lane 分割, 两组 cfg 必须一致;
+     * RX0 lane0/2 同为 mode2 的合法分组, 与 sensor1 统一为 mode2 */
+    vi_cfg0->mipi_info.divide_mode = LANE_DIVIDE_MODE_2;
 
-    vi_cfg1->sns_info.bus_id = 5; /* i2c5 */
+    /* sensor1: MIPI_RX1 (default attr: devno=2, lane4/6, divide mode 2), i2c0 */
+    vi_cfg1->sns_info.bus_id = 0; /* i2c0 */
     vi_cfg1->sns_info.sns_clk_src = 1;
     vi_cfg1->sns_info.sns_rst_src = 1;
 
-    sample_comm_vi_get_mipi_info_by_dev_id(sns_type, vi_dev, &vi_cfg1->mipi_info);
+    vi_cfg1->mipi_info.divide_mode = LANE_DIVIDE_MODE_2;
+    vi_cfg1->mipi_info.mipi_dev = vi_dev;
+    vi_cfg1->mipi_info.combo_dev_attr.devno = vi_dev;
+    vi_cfg1->mipi_info.ext_data_type_attr.devno = vi_dev;
     vi_cfg1->dev_info.vi_dev = vi_dev;
     vi_cfg1->bind_pipe.pipe_id[0] = vi_pipe;
     vi_cfg1->grp_info.grp_num = 1;
@@ -492,9 +524,10 @@ static td_s32 sample_vio_all_mode(td_void)
         goto sys_init_failed;
     }
 
-    sns_type = SENSOR0_TYPE;
+    sns_type = g_sample_vio_sns_type;
     sample_comm_vi_get_size_by_sns_type(sns_type, &in_size);
     sample_comm_vi_get_default_vi_cfg(sns_type, &vi_cfg);
+    sample_vio_apply_rx0_cfg(&vi_cfg);
     ret = sample_comm_vi_start_vi(&vi_cfg);
     if (ret != TD_SUCCESS) {
         goto start_vi_failed;
@@ -506,6 +539,489 @@ static td_s32 sample_vio_all_mode(td_void)
         goto start_vpss_failed;
     }
 
+    ret = sample_vio_start_venc_and_vo(vpss_grp, grp_num, &in_size);
+    if (ret != TD_SUCCESS) {
+        goto start_venc_and_vo_failed;
+    }
+
+    sample_get_char();
+
+    sample_vio_stop_venc_and_vo(vpss_grp, grp_num);
+
+start_venc_and_vo_failed:
+    sample_vio_stop_vpss(vpss_grp[0]);
+start_vpss_failed:
+    sample_comm_vi_un_bind_vpss(vi_pipe, vi_chn, vpss_grp[0], vpss_chn);
+    sample_comm_vi_stop_vi(&vi_cfg);
+start_vi_failed:
+    sample_comm_sys_exit();
+sys_init_failed:
+    return ret;
+}
+
+/* imx219 on MIPI_RX1: devno=2, 2 lane (lane 4/6), lane divide mode 2 */
+static td_s32 sample_vio_rx1_mode2(td_void)
+{
+    td_s32 ret;
+    ot_vi_vpss_mode_type mode_type = OT_VI_OFFLINE_VPSS_OFFLINE;
+    ot_vi_video_mode video_mode = OT_VI_VIDEO_MODE_NORM;
+    const ot_vi_pipe vi_pipe = 0; /* dev2 bind pipe0 (offline allows any pair) */
+    const ot_vi_chn vi_chn = 0;
+    ot_vpss_grp vpss_grp[1] = {0};
+    const td_u32 grp_num = 1;
+    const ot_vpss_chn vpss_chn = 0;
+    sample_vi_cfg vi_cfg;
+    sample_sns_type sns_type;
+    ot_size in_size;
+
+    ret = sample_vio_sys_init(mode_type, video_mode, VB_YUV_ROUTE_CNT, VB_LINEAR_RAW_CNT);
+    if (ret != TD_SUCCESS) {
+        goto sys_init_failed;
+    }
+
+    sns_type = g_sample_vio_sns_type;
+    sample_comm_vi_get_size_by_sns_type(sns_type, &in_size);
+    sample_comm_vi_get_default_vi_cfg(sns_type, &vi_cfg);
+
+    /* reroute the default (dev0/RX0) config to devno=2 / MIPI_RX1 */
+    vi_cfg.mipi_info.divide_mode = LANE_DIVIDE_MODE_2;
+    vi_cfg.mipi_info.mipi_dev = 2; /* combo dev 2 */
+    vi_cfg.mipi_info.combo_dev_attr.devno = 2;
+    vi_cfg.mipi_info.ext_data_type_attr.devno = 2;
+    vi_cfg.sns_info.bus_id = 0; /* i2c0 */
+    vi_cfg.sns_info.sns_clk_src = 1; /* SENSOR1_CLK: sc4336 has no on-module oscillator */
+    vi_cfg.sns_info.sns_rst_src = 1; /* SENSOR1_RSTN */
+    vi_cfg.dev_info.vi_dev = 2;
+    vi_cfg.bind_pipe.pipe_num = 1;
+    vi_cfg.bind_pipe.pipe_id[0] = 0; /* pipe_info[0] follows */
+    vi_cfg.grp_info.fusion_grp_attr[0].pipe_id[0] = 0; /* grp refs pipe0 */
+
+    ret = sample_comm_vi_start_vi(&vi_cfg);
+    if (ret != TD_SUCCESS) {
+        goto start_vi_failed;
+    }
+
+    sample_comm_vi_bind_vpss(vi_pipe, vi_chn, vpss_grp[0], vpss_chn);
+    ret = sample_vio_start_vpss(vpss_grp[0], &in_size);
+    if (ret != TD_SUCCESS) {
+        goto start_vpss_failed;
+    }
+    ret = sample_vio_start_venc_and_vo(vpss_grp, grp_num, &in_size);
+    if (ret != TD_SUCCESS) {
+        goto start_venc_and_vo_failed;
+    }
+
+    sample_get_char();
+
+    sample_vio_stop_venc_and_vo(vpss_grp, grp_num);
+
+start_venc_and_vo_failed:
+    sample_vio_stop_vpss(vpss_grp[0]);
+start_vpss_failed:
+    sample_comm_vi_un_bind_vpss(vi_pipe, vi_chn, vpss_grp[0], vpss_chn);
+    sample_comm_vi_stop_vi(&vi_cfg);
+start_vi_failed:
+    sample_comm_sys_exit();
+sys_init_failed:
+    return ret;
+}
+
+/* sc4336 on MIPI_RX1: same electrical config as case 8 (devno=2, lane 4/6,
+ * divide mode 2, i2c0); sns_type is fixed to SC4336 regardless of g_sample_vio_sns_type */
+static td_s32 sample_vio_sc4336_rx1_mode2(td_void)
+{
+    td_s32 ret;
+    ot_vi_vpss_mode_type mode_type = OT_VI_OFFLINE_VPSS_OFFLINE;
+    ot_vi_video_mode video_mode = OT_VI_VIDEO_MODE_NORM;
+    const ot_vi_pipe vi_pipe = 0; /* dev2 bind pipe0 (offline allows any pair) */
+    const ot_vi_chn vi_chn = 0;
+    ot_vpss_grp vpss_grp[1] = {0};
+    const td_u32 grp_num = 1;
+    const ot_vpss_chn vpss_chn = 0;
+    sample_vi_cfg vi_cfg;
+    sample_sns_type sns_type;
+    ot_size in_size;
+
+    ret = sample_vio_sys_init(mode_type, video_mode, VB_YUV_ROUTE_CNT, VB_LINEAR_RAW_CNT);
+    if (ret != TD_SUCCESS) {
+        goto sys_init_failed;
+    }
+
+    sns_type = SMARTSENS_SC4336_MIPI_4M_30FPS_10BIT;
+    sample_comm_vi_get_size_by_sns_type(sns_type, &in_size);
+    sample_comm_vi_get_default_vi_cfg(sns_type, &vi_cfg);
+
+    /* reroute the default (dev0/RX0) config to devno=2 / MIPI_RX1 */
+    vi_cfg.mipi_info.divide_mode = LANE_DIVIDE_MODE_2;
+    vi_cfg.mipi_info.mipi_dev = 2; /* combo dev 2 */
+    vi_cfg.mipi_info.combo_dev_attr.devno = 2;
+    vi_cfg.mipi_info.ext_data_type_attr.devno = 2;
+    vi_cfg.sns_info.bus_id = 0; /* i2c0 */
+    vi_cfg.sns_info.sns_clk_src = 1; /* SENSOR1_CLK: sc4336 has no on-module oscillator */
+    vi_cfg.sns_info.sns_rst_src = 1; /* SENSOR1_RSTN */
+    vi_cfg.dev_info.vi_dev = 2;
+    vi_cfg.bind_pipe.pipe_num = 1;
+    vi_cfg.bind_pipe.pipe_id[0] = 0; /* pipe_info[0] follows */
+    vi_cfg.grp_info.fusion_grp_attr[0].pipe_id[0] = 0; /* grp refs pipe0 */
+
+    ret = sample_comm_vi_start_vi(&vi_cfg);
+    if (ret != TD_SUCCESS) {
+        goto start_vi_failed;
+    }
+
+    sample_comm_vi_bind_vpss(vi_pipe, vi_chn, vpss_grp[0], vpss_chn);
+    ret = sample_vio_start_vpss(vpss_grp[0], &in_size);
+    if (ret != TD_SUCCESS) {
+        goto start_vpss_failed;
+    }
+    ret = sample_vio_start_venc_and_vo(vpss_grp, grp_num, &in_size);
+    if (ret != TD_SUCCESS) {
+        goto start_venc_and_vo_failed;
+    }
+
+#if SAMPLE_VIO_SC4336_DBG
+    /* sc4336 debug: dump live AWB status for sc4336 color debugging */
+    {
+        int wb_i;
+        for (wb_i = 0; wb_i < 4; wb_i++) {
+            ot_isp_wb_info wb;
+            sleep(2);
+            if (ss_mpi_isp_query_wb_info(vi_pipe, &wb) == TD_SUCCESS) {
+                if (SAMPLE_VIO_SC4336_DBG) {
+                    printf("[wb%ds] r_gain=%d(%.2fx) b_gain=%d(%.2fx) ct=%d stable=%u in_out=%d bv=%d\n",
+                        (wb_i + 1) * 2, wb.r_gain, wb.r_gain / 256.0, wb.b_gain, wb.b_gain / 256.0,
+                        wb.color_temp, wb.first_stable_time, (int)wb.in_out_status, wb.bv);
+                }
+            } else if (SAMPLE_VIO_SC4336_DBG) {
+                printf("[wb%ds] query wb info failed\n", (wb_i + 1) * 2);
+            }
+        }
+    }
+
+    /* sc4336 debug: dump 2 raw pipe frames for BLC/WB calibration (cap lens / aim at white paper) */
+    {
+        ot_vi_frame_dump_attr dump_attr = {
+            .depth = 2,
+            .enable = TD_TRUE
+        };
+        const td_s32 millsec = 2000;
+        td_char path[32];
+        td_s32 d;
+        td_bool pipe_attr_changed = TD_FALSE;
+        ot_vi_pipe_attr pipe_attr;
+
+        /* dump needs uncompressed raw: the framework sets LINE compress for BNR */
+        if (ss_mpi_vi_get_pipe_attr(vi_pipe, &pipe_attr) == TD_SUCCESS &&
+            pipe_attr.compress_mode != OT_COMPRESS_MODE_NONE) {
+            pipe_attr.compress_mode = OT_COMPRESS_MODE_NONE;
+            if (ss_mpi_vi_set_pipe_attr(vi_pipe, &pipe_attr) == TD_SUCCESS) {
+                pipe_attr_changed = TD_TRUE;
+            } else if (SAMPLE_VIO_SC4336_DBG) {
+                printf("set pipe attr uncompressed failed, raw stays line-compressed\n");
+            }
+        }
+
+        if (ss_mpi_vi_set_pipe_frame_dump_attr(vi_pipe, &dump_attr) == TD_SUCCESS) {
+            for (d = 0; d < 2; d++) { /* 2: dump twice, 1s apart */
+                ot_video_frame_info frame;
+                sleep(1); /* 1s between the two frames */
+                if (ss_mpi_vi_get_pipe_frame(vi_pipe, &frame, millsec) == TD_SUCCESS) {
+                    td_u64 size = (td_u64)frame.video_frame.stride[0] * frame.video_frame.height;
+                    td_void *vir = ss_mpi_sys_mmap(frame.video_frame.phys_addr[0], (td_u32)size);
+                    if (vir != NULL) {
+                        FILE *fp;
+                        (td_void)snprintf_s(path, sizeof(path), sizeof(path) - 1, "/tmp/sc4336_raw_%d.raw", d);
+                        fp = fopen(path, "wb");
+                        if (fp != NULL) {
+                            (td_void)fwrite(vir, 1, size, fp);
+                            fclose(fp);
+                            if (SAMPLE_VIO_SC4336_DBG) {
+                                printf("[raw%d] %ux%u stride=%u fmt=%d compress=%d vfmt=%d -> %s (%.1fMB)\n", d,
+                                    frame.video_frame.width, frame.video_frame.height,
+                                    frame.video_frame.stride[0], frame.video_frame.pixel_format,
+                                    frame.video_frame.compress_mode, frame.video_frame.video_format,
+                                    path, size / 1048576.0); /* 1048576: bytes to MB */
+                            }
+                        }
+                        (td_void)ss_mpi_sys_munmap(vir, (td_u32)size);
+                    } else if (SAMPLE_VIO_SC4336_DBG) {
+                        printf("[raw%d] mmap failed\n", d);
+                    }
+                    (td_void)ss_mpi_vi_release_pipe_frame(vi_pipe, &frame);
+                } else if (SAMPLE_VIO_SC4336_DBG) {
+                    printf("[raw%d] get pipe frame failed\n", d);
+                }
+            }
+            dump_attr.enable = TD_FALSE;
+            (td_void)ss_mpi_vi_set_pipe_frame_dump_attr(vi_pipe, &dump_attr);
+            if (pipe_attr_changed) {
+                pipe_attr.compress_mode = OT_COMPRESS_MODE_LINE;
+                (td_void)ss_mpi_vi_set_pipe_attr(vi_pipe, &pipe_attr);
+            }
+        } else if (SAMPLE_VIO_SC4336_DBG) {
+            printf("set pipe dump attr failed\n");
+        }
+    }
+#endif /* SAMPLE_VIO_SC4336_DBG */
+
+    sample_get_char();
+
+    sample_vio_stop_venc_and_vo(vpss_grp, grp_num);
+
+start_venc_and_vo_failed:
+    sample_vio_stop_vpss(vpss_grp[0]);
+start_vpss_failed:
+    sample_comm_vi_un_bind_vpss(vi_pipe, vi_chn, vpss_grp[0], vpss_chn);
+    sample_comm_vi_stop_vi(&vi_cfg);
+start_vi_failed:
+    sample_comm_sys_exit();
+sys_init_failed:
+    return ret;
+}
+
+/* case 8: camera preview as v4l2loopback devices; desktop apps open them like
+ * any webcam (NV12: video8=RX0 cam, video9=RX1 cam; BGRx: video10/11 for the
+ * zero-convert gst preview). Every camera that answers runs, no VO/VENC used.
+ * The pipeline (route detect, vi/vpss, loopback writer) lives in
+ * sample/common/vio_bridge.c; for desktop use the same bridge is embedded in
+ * sample_gfbg (GFBG_CAMERA=1). argv route pins a single camera. */
+static td_s32 sample_vio_v4l2_loopback(td_void)
+{
+    td_s32 ret;
+    ot_vi_vpss_mode_type mode_type = OT_VI_OFFLINE_VPSS_OFFLINE;
+    ot_vi_video_mode video_mode = OT_VI_VIDEO_MODE_NORM;
+
+    /* only an explicit argv route (./sample_vio 8 [0|1]) pins the bridge to a
+     * single camera; the auto-detected value must NOT pin (it would force
+     * single-cam and disable the dual-camera mode) */
+    sample_vio_bridge_set_route(g_sample_vio_route_pinned ? g_sample_vio_route : -1);
+
+    ret = sample_vio_sys_init_loopback(mode_type, video_mode);
+    if (ret != TD_SUCCESS) {
+        goto sys_init_failed;
+    }
+
+    ret = sample_vio_bridge_start();
+    if (ret != TD_SUCCESS) {
+        goto bridge_start_failed;
+    }
+
+    /* stdin is never read: safe to start via nohup/setsid in the background,
+     * exits on SIGINT/SIGTERM via g_sig_flag, or when the bridge died */
+    while ((g_sig_flag == 0) && (sample_vio_bridge_is_running() == TD_TRUE)) {
+        usleep(200 * 1000); /* 200ms poll, bridge thread does the real work */
+    }
+
+    sample_vio_bridge_stop();
+
+bridge_start_failed:
+    sample_comm_sys_exit();
+sys_init_failed:
+    return ret;
+}
+
+/* read one sensor register (16bit reg addr, 8bit value) over i2c */
+static td_bool sample_vio_i2c_read_reg(td_s32 bus, td_u8 slave_addr, td_u16 reg, td_u8 *val)
+{
+    td_char dev[16];
+    td_u8 buf[2];
+    td_s32 fd;
+    td_s32 ret;
+    td_s32 i;
+
+    (td_void)snprintf_s(dev, sizeof(dev), sizeof(dev) - 1, "/dev/i2c-%d", bus);
+    fd = open(dev, O_RDWR);
+    if (fd < 0) {
+        return TD_FALSE;
+    }
+    /* 0x0703: I2C_SLAVE, set the 7bit slave address; no answer means the slot is empty */
+    if (ioctl(fd, 0x0703, slave_addr) < 0) {
+        close(fd);
+        return TD_FALSE;
+    }
+    /* a just-stopped previous instance may leave the sensor busy for a short while */
+    buf[0] = (reg >> 8) & 0xff; /* 16bit big endian reg addr */
+    buf[1] = reg & 0xff;
+    for (i = 0; i < 3; i++) { /* 3: probe retries */
+        ret = write(fd, buf, 2);
+        if (ret == 2) {
+            ret = read(fd, val, 1); /* one byte read, hi35xx controllers do not support smbus quick write */
+            if (ret == 1) {
+                close(fd);
+                return TD_TRUE;
+            }
+        }
+        usleep(100 * 1000); /* 100ms between retries */
+    }
+    close(fd);
+
+    return TD_FALSE;
+}
+
+/* identify the sensor answering on this bus by its chip id register */
+static td_bool sample_vio_sensor_detect(td_s32 bus, sample_sns_type *sns_type)
+{
+    td_u8 id;
+    td_u8 id_lo;
+
+    /* sc4336: 7bit 0x30, chip id 0x9c42 at 0x3107/0x3108 (read off the real
+     * module). The module has no on-board oscillator — its i2c answers only
+     * after MCLK is up (sample already ran, or someone else clocked it), so
+     * a cold first probe legitimately misses it and falls through. */
+    if (sample_vio_i2c_read_reg(bus, 0x30, 0x3107, &id) && id == 0x9c &&
+        sample_vio_i2c_read_reg(bus, 0x30, 0x3108, &id_lo) && id_lo == 0x42) {
+        *sns_type = SMARTSENS_SC4336_MIPI_4M_30FPS_10BIT;
+        return TD_TRUE;
+    }
+    /* imx219: 7bit 0x10, chip id 0x0219 at 0x0000/0x0001; the module has a
+     * built-in oscillator, so it answers even before this sample powers it */
+    if (sample_vio_i2c_read_reg(bus, 0x10, 0x0000, &id) && id == 0x02 &&
+        sample_vio_i2c_read_reg(bus, 0x10, 0x0001, &id_lo) && id_lo == 0x19) {
+        *sns_type = SONY_IMX219_MIPI_4M_30FPS_12BIT;
+        return TD_TRUE;
+    }
+
+    return TD_FALSE;
+}
+
+static const td_char *sample_vio_sns_type_name(sample_sns_type sns_type)
+{
+    switch (sns_type) {
+        case SMARTSENS_SC4336_MIPI_4M_30FPS_10BIT:
+            return "SMARTSENS_SC4336_MIPI_4M_30FPS_10BIT";
+        case SONY_IMX219_MIPI_4M_30FPS_12BIT:
+            return "SONY_IMX219_MIPI_4M_30FPS_12BIT";
+        case HY_S0603_MIPI_8M_30FPS_12BIT:
+            return "HY_S0603_MIPI_8M_30FPS_12BIT";
+        default:
+            return "unknown";
+    }
+}
+
+/* pick the camera route and identify the sensor: keep the user-specified route,
+ * else probe i2c3 (RX0) then i2c0 (RX1) for a known chip id */
+static td_void sample_vio_detect_route(td_void)
+{
+    const td_char *route_desc[2] = {
+        "devno=0 lane0/2 divide_mode0 i2c3",
+        "devno=2 lane4/6 divide_mode2 i2c0"
+    };
+    const td_s32 route_bus[2] = {3, 0}; /* i2c3 = MIPI_RX0, i2c0 = MIPI_RX1 */
+    sample_sns_type sns_type = g_sample_vio_sns_type;
+    td_bool found = TD_FALSE;
+
+    if (g_sample_vio_route != -1) {
+        found = sample_vio_sensor_detect(route_bus[g_sample_vio_route], &sns_type);
+        if (found) {
+            g_sample_vio_sns_type = sns_type;
+        }
+        printf("camera route: MIPI_RX%d (%s), user-specified\n", g_sample_vio_route, route_desc[g_sample_vio_route]);
+        if (found) {
+            printf("sensor type: %s (auto by chip id)\n", sample_vio_sns_type_name(g_sample_vio_sns_type));
+        } else {
+            printf("sensor type: unknown (no known chip answered on this bus, keep default)\n");
+        }
+        return;
+    }
+
+    if (sample_vio_sensor_detect(route_bus[0], &sns_type)) { /* i2c3 = MIPI_RX0 */
+        g_sample_vio_route = 0;
+        g_sample_vio_sns_type = sns_type;
+        found = TD_TRUE;
+    } else if (sample_vio_sensor_detect(route_bus[1], &sns_type)) { /* i2c0 = MIPI_RX1 */
+        g_sample_vio_route = 1;
+        g_sample_vio_sns_type = sns_type;
+        found = TD_TRUE;
+    } else {
+        g_sample_vio_route = 0; /* no answer, fall back to MIPI_RX0 */
+        printf("no camera answered on i2c3/i2c0, fall back to MIPI_RX0\n");
+    }
+    printf("camera route: MIPI_RX%d (%s), auto-detected\n", g_sample_vio_route, route_desc[g_sample_vio_route]);
+    if (found) {
+        printf("sensor type: %s (auto by chip id)\n", sample_vio_sns_type_name(g_sample_vio_sns_type));
+    } else {
+        printf("sensor type: unknown (no known chip answered)\n");
+    }
+}
+
+/* reroute the default (dev0/RX0-shaped) config to the selected camera route */
+static td_void sample_vio_apply_rx0_cfg(sample_vi_cfg *vi_cfg)
+{
+    if (g_sample_vio_route == 1) {
+        /* MIPI_RX1: devno=2, lane 4/6, divide mode 2, i2c0 (same as case 8) */
+        vi_cfg->mipi_info.divide_mode = LANE_DIVIDE_MODE_2;
+        vi_cfg->mipi_info.mipi_dev = 2; /* combo dev 2 */
+        vi_cfg->mipi_info.combo_dev_attr.devno = 2;
+        vi_cfg->mipi_info.combo_dev_attr.mipi_attr.lane_id[0] = 4; /* MIPI_RX1_D4 */
+        vi_cfg->mipi_info.combo_dev_attr.mipi_attr.lane_id[1] = 6; /* MIPI_RX1_D6 */
+        vi_cfg->mipi_info.ext_data_type_attr.devno = 2;
+        vi_cfg->sns_info.bus_id = 0; /* i2c0 */
+        vi_cfg->sns_info.sns_clk_src = 1; /* SENSOR1_CLK: sc4336 has no on-module oscillator */
+        vi_cfg->sns_info.sns_rst_src = 1; /* SENSOR1_RSTN */
+        vi_cfg->dev_info.vi_dev = 2;
+        vi_cfg->bind_pipe.pipe_num = 1;
+        vi_cfg->bind_pipe.pipe_id[0] = 0; /* pipe_info[0] follows */
+        vi_cfg->grp_info.grp_num = 1;
+        vi_cfg->grp_info.fusion_grp[0] = 0;
+        vi_cfg->grp_info.fusion_grp_attr[0].pipe_id[0] = 0; /* grp refs pipe0 */
+        return;
+    }
+
+    /* MIPI_RX0: devno=0, lane 0/2, divide mode 0, i2c3 (same as case 7) */
+    vi_cfg->mipi_info.divide_mode = LANE_DIVIDE_MODE_0;
+    vi_cfg->mipi_info.mipi_dev = 0; /* combo dev 0 */
+    vi_cfg->mipi_info.combo_dev_attr.devno = 0;
+    vi_cfg->mipi_info.combo_dev_attr.mipi_attr.lane_id[0] = 0; /* MIPI_RX0_D0 */
+    vi_cfg->mipi_info.combo_dev_attr.mipi_attr.lane_id[1] = 2; /* MIPI_RX0_D2 */
+    vi_cfg->mipi_info.ext_data_type_attr.devno = 0;
+    vi_cfg->sns_info.bus_id = 3; /* i2c3 */
+    vi_cfg->sns_info.sns_clk_src = 0;
+    vi_cfg->sns_info.sns_rst_src = 0;
+    vi_cfg->dev_info.vi_dev = 0;
+    vi_cfg->bind_pipe.pipe_num = 1;
+    vi_cfg->bind_pipe.pipe_id[0] = 0; /* pipe_info[0] follows */
+    vi_cfg->grp_info.grp_num = 1;
+    vi_cfg->grp_info.fusion_grp[0] = 0;
+    vi_cfg->grp_info.fusion_grp_attr[0].pipe_id[0] = 0; /* grp refs pipe0 */
+}
+
+/* imx219 on MIPI_RX0: devno=0, 2 lane (MIPI_RX0_D0/D2 -> lane 0/2), divide mode 0, i2c3 */
+static td_s32 sample_vio_rx0_i2c3(td_void)
+{
+    td_s32 ret;
+    ot_vi_vpss_mode_type mode_type = OT_VI_OFFLINE_VPSS_OFFLINE;
+    ot_vi_video_mode video_mode = OT_VI_VIDEO_MODE_NORM;
+    const ot_vi_pipe vi_pipe = 0;
+    const ot_vi_chn vi_chn = 0;
+    ot_vpss_grp vpss_grp[1] = {0};
+    const td_u32 grp_num = 1;
+    const ot_vpss_chn vpss_chn = 0;
+    sample_vi_cfg vi_cfg;
+    sample_sns_type sns_type;
+    ot_size in_size;
+
+    g_sample_vio_route = 0; /* this case pins MIPI_RX0 */
+
+    ret = sample_vio_sys_init(mode_type, video_mode, VB_YUV_ROUTE_CNT, VB_LINEAR_RAW_CNT);
+    if (ret != TD_SUCCESS) {
+        goto sys_init_failed;
+    }
+
+    sns_type = g_sample_vio_sns_type;
+    sample_comm_vi_get_size_by_sns_type(sns_type, &in_size);
+    sample_comm_vi_get_default_vi_cfg(sns_type, &vi_cfg);
+    sample_vio_apply_rx0_cfg(&vi_cfg);
+
+    ret = sample_comm_vi_start_vi(&vi_cfg);
+    if (ret != TD_SUCCESS) {
+        goto start_vi_failed;
+    }
+
+    sample_comm_vi_bind_vpss(vi_pipe, vi_chn, vpss_grp[0], vpss_chn);
+    ret = sample_vio_start_vpss(vpss_grp[0], &in_size);
+    if (ret != TD_SUCCESS) {
+        goto start_vpss_failed;
+    }
     ret = sample_vio_start_venc_and_vo(vpss_grp, grp_num, &in_size);
     if (ret != TD_SUCCESS) {
         goto start_venc_and_vo_failed;
@@ -539,6 +1055,7 @@ static td_s32 sample_vio_switch_first_route(sample_sns_type sns_type)
 
     sample_comm_vi_get_size_by_sns_type(sns_type, &in_size);
     sample_comm_vi_get_default_vi_cfg(sns_type, &vi_cfg);
+    sample_vio_apply_rx0_cfg(&vi_cfg);
     ret = sample_comm_vi_start_vi(&vi_cfg);
     if (ret != TD_SUCCESS) {
         goto start_vi_failed;
@@ -568,48 +1085,6 @@ start_vi_failed:
     return ret;
 }
 
-static td_s32 sample_vio_switch_second_route(sample_sns_type sns_type)
-{
-    const ot_vi_pipe vi_pipe = 0;
-    const ot_vi_chn vi_chn = 0;
-    ot_vpss_grp vpss_grp[1] = {0};
-    const td_u32 grp_num = 1;
-    const ot_vpss_chn vpss_chn = 0;
-    ot_size in_size;
-    sample_vi_cfg vi_cfg;
-    td_s32 ret;
-
-    sample_comm_vi_get_size_by_sns_type(sns_type, &in_size);
-    sample_comm_vi_get_default_vi_cfg(sns_type, &vi_cfg);
-
-    ret = sample_comm_vi_mode_switch_start_vi(&vi_cfg, TD_FALSE, &in_size);
-    if (ret != TD_SUCCESS) {
-        return TD_FAILURE;
-    }
-
-    sample_comm_vi_bind_vpss(vi_pipe, vi_chn, vpss_grp[0], vpss_chn);
-    ret = sample_vio_start_vpss(vpss_grp[0], &in_size);
-    if (ret != TD_SUCCESS) {
-        goto start_vpss_failed;
-    }
-
-    ret = sample_vio_start_venc_and_vo(vpss_grp, grp_num, &in_size);
-    if (ret != TD_SUCCESS) {
-        goto start_venc_and_vo_failed;
-    }
-
-    sample_get_char();
-
-    sample_vio_stop_venc_and_vo(vpss_grp, grp_num);
-start_venc_and_vo_failed:
-    sample_vio_stop_vpss(vpss_grp[0]);
-start_vpss_failed:
-    sample_comm_vi_un_bind_vpss(vi_pipe, vi_chn, vpss_grp[0], vpss_chn);
-    sample_comm_vi_stop_vi(&vi_cfg);
-
-    return ret;
-}
-
 static td_s32 sample_vio_switch_resolution_route(sample_sns_type sns_type)
 {
     const ot_vi_pipe vi_pipe = 0;
@@ -624,6 +1099,7 @@ static td_s32 sample_vio_switch_resolution_route(sample_sns_type sns_type)
     in_size.width = 1920;  // 1920: target width
     in_size.height = 1080; // 1080: target height
     sample_comm_vi_init_vi_cfg(sns_type, &in_size, &vi_cfg);
+    sample_vio_apply_rx0_cfg(&vi_cfg);
 
     ret = sample_comm_vi_mode_switch_start_vi(&vi_cfg, TD_TRUE, &in_size);
     if (ret != TD_SUCCESS) {
@@ -653,44 +1129,13 @@ start_vpss_failed:
     return ret;
 }
 
-static td_s32 sample_vio_switch_mode(td_void)
-{
-    td_s32 ret;
-    td_u32 yuv_cnt, raw_cnt;
-    ot_vi_vpss_mode_type mode_type = OT_VI_ONLINE_VPSS_OFFLINE;
-    ot_vi_video_mode video_mode = OT_VI_VIDEO_MODE_NORM;
-    sample_sns_type sns_type = SENSOR0_TYPE;
-
-    sample_vio_get_vi_vpss_mode(&mode_type, &video_mode, &yuv_cnt, &raw_cnt, TD_TRUE);
-    ret = sample_vio_sys_init(mode_type, video_mode, yuv_cnt, raw_cnt);
-    if (ret != TD_SUCCESS) {
-        return ret;
-    }
-
-    ret = sample_vio_switch_first_route(sns_type);
-    if (ret != TD_SUCCESS) {
-        sample_comm_sys_exit();
-        return ret;
-    }
-
-    if (sns_type == HY_S0603_MIPI_8M_30FPS_12BIT) {
-        sns_type = HY_S0603_MIPI_8M_30FPS_10BIT_WDR2TO1;
-    } else {
-        sns_type = HY_S0603_MIPI_8M_30FPS_12BIT;
-    }
-
-    ret = sample_vio_switch_second_route(sns_type);
-    sample_comm_sys_exit();
-    return ret;
-}
-
 static td_s32 sample_vio_switch_resolution(td_void)
 {
     td_s32 ret;
     td_u32 yuv_cnt, raw_cnt;
     ot_vi_vpss_mode_type mode_type = OT_VI_ONLINE_VPSS_OFFLINE;
     ot_vi_video_mode video_mode = OT_VI_VIDEO_MODE_NORM;
-    sample_sns_type sns_type = SENSOR0_TYPE;
+    sample_sns_type sns_type = g_sample_vio_sns_type;
 
     sample_vio_get_vi_vpss_mode(&mode_type, &video_mode, &yuv_cnt, &raw_cnt, TD_TRUE);
     ret = sample_vio_sys_init(mode_type, video_mode, yuv_cnt, raw_cnt);
@@ -706,209 +1151,6 @@ static td_s32 sample_vio_switch_resolution(td_void)
 
     ret = sample_vio_switch_resolution_route(sns_type);
     sample_comm_sys_exit();
-    return ret;
-}
-
-static td_s32 sample_vio_wdr(td_void)
-{
-    td_s32 ret;
-    td_u32 yuv_cnt, raw_cnt;
-    ot_vi_vpss_mode_type mode_type = OT_VI_ONLINE_VPSS_OFFLINE;
-    ot_vi_video_mode video_mode = OT_VI_VIDEO_MODE_NORM;
-    const ot_vi_pipe vi_pipe = 0;
-    const ot_vi_chn vi_chn = 0;
-    ot_vpss_grp vpss_grp[1] = {0};
-    const td_u32 grp_num = 1;
-    const ot_vpss_chn vpss_chn = 0;
-    sample_vi_cfg vi_cfg;
-    sample_sns_type sns_type = SENSOR0_TYPE;
-    ot_size in_size;
-
-    sample_vio_get_vi_vpss_mode(&mode_type, &video_mode, &yuv_cnt, &raw_cnt, TD_TRUE);
-    ret = sample_vio_sys_init(mode_type, video_mode, yuv_cnt, raw_cnt);
-    if (ret != TD_SUCCESS) {
-        goto sys_init_failed;
-    }
-
-    if (sns_type == HY_S0603_MIPI_8M_30FPS_12BIT) {
-        sns_type = HY_S0603_MIPI_8M_30FPS_10BIT_WDR2TO1;
-    }
-    sample_comm_vi_get_size_by_sns_type(sns_type, &in_size);
-    sample_comm_vi_get_default_vi_cfg(sns_type, &vi_cfg);
-    ret = sample_comm_vi_start_vi(&vi_cfg);
-    if (ret != TD_SUCCESS) {
-        goto start_vi_failed;
-    }
-
-    sample_comm_vi_bind_vpss(vi_pipe, vi_chn, vpss_grp[0], vpss_chn);
-    ret = sample_vio_start_vpss(vpss_grp[0], &in_size);
-    if (ret != TD_SUCCESS) {
-        goto start_vpss_failed;
-    }
-
-    ret = sample_vio_start_venc_and_vo(vpss_grp, grp_num, &in_size);
-    if (ret != TD_SUCCESS) {
-        goto start_venc_and_vo_failed;
-    }
-
-    sample_get_char();
-
-    sample_vio_stop_venc_and_vo(vpss_grp, grp_num);
-
-start_venc_and_vo_failed:
-    sample_vio_stop_vpss(vpss_grp[0]);
-start_vpss_failed:
-    sample_comm_vi_un_bind_vpss(vi_pipe, vi_chn, vpss_grp[0], vpss_chn);
-    sample_comm_vi_stop_vi(&vi_cfg);
-start_vi_failed:
-    sample_comm_sys_exit();
-sys_init_failed:
-    return ret;
-}
-
-static td_s32 sample_vio_wdr_send_frame(td_void)
-{
-    td_s32 ret;
-    ot_vi_vpss_mode_type mode_type = OT_VI_OFFLINE_VPSS_OFFLINE;
-    ot_vi_video_mode video_mode = OT_VI_VIDEO_MODE_NORM;
-    const ot_vi_pipe vi_pipe = 0;
-    const ot_vi_chn vi_chn = 0;
-    ot_vpss_grp vpss_grp[1] = {0};
-    const td_u32 grp_num = 1;
-    const ot_vpss_chn vpss_chn = 0;
-    sample_vi_cfg vi_cfg;
-    sample_sns_type sns_type;
-    ot_size in_size;
-
-    ret = sample_vio_sys_init(mode_type, video_mode, VB_YUV_ROUTE_CNT, VB_WDR_RAW_CNT);
-    if (ret != TD_SUCCESS) {
-        goto sys_init_failed;
-    }
-
-    sns_type = SENSOR0_TYPE;
-    if (sns_type == HY_S0603_MIPI_8M_30FPS_12BIT) {
-        sns_type = HY_S0603_MIPI_8M_30FPS_10BIT_WDR2TO1;
-    }
-    sample_comm_vi_get_size_by_sns_type(sns_type, &in_size);
-    sample_comm_vi_get_default_vi_cfg(sns_type, &vi_cfg);
-    vi_cfg.pipe_info[0].isp_need_run = TD_FALSE;
-    ret = sample_comm_vi_start_vi(&vi_cfg);
-    if (ret != TD_SUCCESS) {
-        goto start_vi_failed;
-    }
-
-    sample_comm_vi_bind_vpss(vi_pipe, vi_chn, vpss_grp[0], vpss_chn);
-    ret = sample_vio_start_vpss(vpss_grp[0], &in_size);
-    if (ret != TD_SUCCESS) {
-        goto start_vpss_failed;
-    }
-
-    ret = sample_vio_start_venc_and_vo(vpss_grp, grp_num, &in_size);
-    if (ret != TD_SUCCESS) {
-        goto start_venc_and_vo_failed;
-    }
-
-    ret = sample_comm_vi_send_wdr_frame(&vi_cfg.bind_pipe);
-
-    sample_vio_stop_venc_and_vo(vpss_grp, grp_num);
-
-start_venc_and_vo_failed:
-    sample_vio_stop_vpss(vpss_grp[0]);
-start_vpss_failed:
-    sample_comm_vi_un_bind_vpss(vi_pipe, vi_chn, vpss_grp[0], vpss_chn);
-    sample_comm_vi_stop_vi(&vi_cfg);
-start_vi_failed:
-    sample_comm_sys_exit();
-sys_init_failed:
-    return ret;
-}
-
-static td_void sample_vio_restart_get_venc_stream(ot_venc_chn venc_chn[], td_u32 chn_num)
-{
-    td_u32 i;
-    td_s32 ret;
-    ot_venc_start_param start_param;
-
-    for (i = 0; i < chn_num; i++) {
-        start_param.recv_pic_num = -1;
-        if ((ret = ss_mpi_venc_start_chn(venc_chn[i], &start_param)) != TD_SUCCESS) {
-            sample_print("ss_mpi_venc_start_recv_pic failed with%#x! \n", ret);
-            return;
-        }
-    }
-
-    sample_comm_venc_start_get_stream(venc_chn, chn_num);
-}
-
-static td_void sample_vio_do_fpn_calibrate_and_correction(ot_vi_pipe vi_pipe)
-{
-    ot_venc_chn venc_chn[1] = {0};
-    const td_u32 chn_num = 1;
-
-    sample_comm_venc_stop_get_stream(chn_num);
-    sample_comm_vi_fpn_calibrate(vi_pipe, &g_calibration_cfg);
-
-    printf("please enter any key to enable fpn correction!\n");
-    sample_get_char();
-
-    sample_vio_restart_get_venc_stream(venc_chn, chn_num);
-    sample_comm_vi_enable_fpn_correction(vi_pipe, &g_correction_cfg);
-}
-
-static td_s32 sample_vio_fpn(td_void)
-{
-    td_s32 ret;
-    ot_vi_vpss_mode_type mode_type = OT_VI_OFFLINE_VPSS_OFFLINE;
-    ot_vi_video_mode video_mode = OT_VI_VIDEO_MODE_NORM;
-    const ot_vi_pipe vi_pipe = 0;
-    const ot_vi_chn vi_chn = 0;
-    ot_vpss_grp vpss_grp[1] = {0};
-    const td_u32 grp_num = 1;
-    const ot_vpss_chn vpss_chn = 0;
-    sample_vi_cfg vi_cfg;
-    sample_sns_type sns_type;
-    ot_size in_size;
-
-    ret = sample_vio_sys_init(mode_type, video_mode, VB_YUV_ROUTE_CNT, VB_WDR_RAW_CNT);
-    if (ret != TD_SUCCESS) {
-        goto sys_init_failed;
-    }
-
-    sns_type = SENSOR0_TYPE;
-    sample_comm_vi_get_size_by_sns_type(sns_type, &in_size);
-    sample_comm_vi_get_default_vi_cfg(sns_type, &vi_cfg);
-    ret = sample_comm_vi_start_vi(&vi_cfg);
-    if (ret != TD_SUCCESS) {
-        goto start_vi_failed;
-    }
-
-    sample_comm_vi_bind_vpss(vi_pipe, vi_chn, vpss_grp[0], vpss_chn);
-    ret = sample_vio_start_vpss(vpss_grp[0], &in_size);
-    if (ret != TD_SUCCESS) {
-        goto start_vpss_failed;
-    }
-
-    ret = sample_vio_start_venc_and_vo(vpss_grp, grp_num, &in_size);
-    if (ret != TD_SUCCESS) {
-        goto start_venc_and_vo_failed;
-    }
-
-    sample_vio_do_fpn_calibrate_and_correction(vi_pipe);
-
-    sample_get_char();
-
-    sample_comm_vi_disable_fpn_correction(vi_pipe, &g_correction_cfg);
-
-    sample_vio_stop_venc_and_vo(vpss_grp, grp_num);
-
-start_venc_and_vo_failed:
-    sample_vio_stop_vpss(vpss_grp[0]);
-start_vpss_failed:
-    sample_comm_vi_un_bind_vpss(vi_pipe, vi_chn, vpss_grp[0], vpss_chn);
-    sample_comm_vi_stop_vi(&vi_cfg);
-start_vi_failed:
-    sample_comm_sys_exit();
-sys_init_failed:
     return ret;
 }
 
@@ -985,7 +1227,7 @@ static td_void sample_vio_switch_ldc_dis_en(ot_vi_pipe vi_pipe, ot_vi_chn vi_chn
 static td_s32 sample_vio_ldc_dis(td_void)
 {
     td_s32 ret;
-    ot_vi_vpss_mode_type mode_type = OT_VI_ONLINE_VPSS_OFFLINE;
+    ot_vi_vpss_mode_type mode_type = OT_VI_OFFLINE_VPSS_OFFLINE;
     ot_vi_video_mode video_mode = OT_VI_VIDEO_MODE_NORM;
     const ot_vi_pipe vi_pipe = 0;
     const ot_vi_chn vi_chn = 0;
@@ -1001,9 +1243,10 @@ static td_s32 sample_vio_ldc_dis(td_void)
         goto sys_init_failed;
     }
 
-    sns_type = SENSOR0_TYPE;
+    sns_type = g_sample_vio_sns_type;
     sample_comm_vi_get_size_by_sns_type(sns_type, &in_size);
     sample_comm_vi_get_default_vi_cfg(sns_type, &vi_cfg);
+    sample_vio_apply_rx0_cfg(&vi_cfg);
     ret = sample_comm_vi_start_vi(&vi_cfg);
     if (ret != TD_SUCCESS) {
         goto start_vi_failed;
@@ -1031,218 +1274,6 @@ start_vpss_failed:
     sample_comm_vi_un_bind_vpss(vi_pipe, vi_chn, vpss_grp[0], vpss_chn);
     sample_comm_vi_stop_vi(&vi_cfg);
 start_vi_failed:
-    sample_comm_sys_exit();
-sys_init_failed:
-    return ret;
-}
-
-static td_void sample_vio_get_fisheye_correction_attr(ot_fisheye_correction_attr *correction_attr, ot_size *out_size)
-{
-    correction_attr->enable                      = TD_TRUE;
-    correction_attr->dst_size.width              = out_size->width;
-    correction_attr->dst_size.height             = out_size->height;
-    correction_attr->fisheye_attr.lmf_en         = TD_TRUE;
-    correction_attr->fisheye_attr.bg_color_en    = TD_TRUE;
-    correction_attr->fisheye_attr.bg_color       = COLOR_RGB_BLUE;
-    correction_attr->fisheye_attr.hor_offset     = 0;
-    correction_attr->fisheye_attr.ver_offset     = 0;
-    correction_attr->fisheye_attr.trapezoid_coef = 0;
-    correction_attr->fisheye_attr.fan_strength   = 0;
-    correction_attr->fisheye_attr.mount_mode     = OT_FISHEYE_MOUNT_MODE_CEILING;
-    correction_attr->fisheye_attr.rgn_num        = 2; /* 2: rgn_num */
-
-    correction_attr->fisheye_attr.fisheye_rgn_attr[0].view_mode       = OT_FISHEYE_VIEW_MODE_360_PANORAMA;
-    correction_attr->fisheye_attr.fisheye_rgn_attr[0].in_radius       = 0;
-    correction_attr->fisheye_attr.fisheye_rgn_attr[0].out_radius      = 1200; /* 1200: out_radius */
-    correction_attr->fisheye_attr.fisheye_rgn_attr[0].pan             = 180;  /* 180: pan */
-    correction_attr->fisheye_attr.fisheye_rgn_attr[0].tilt            = 180;  /* 180: tilt */
-    correction_attr->fisheye_attr.fisheye_rgn_attr[0].hor_zoom        = 4095; /* 4095: hor_zoom */
-    correction_attr->fisheye_attr.fisheye_rgn_attr[0].ver_zoom        = 4095; /* 4095: ver_zoom */
-    correction_attr->fisheye_attr.fisheye_rgn_attr[0].out_rect.x      = 0;
-    correction_attr->fisheye_attr.fisheye_rgn_attr[0].out_rect.y      = 0;
-    correction_attr->fisheye_attr.fisheye_rgn_attr[0].out_rect.width  = out_size->width;
-    correction_attr->fisheye_attr.fisheye_rgn_attr[0].out_rect.height
-        = OT_ALIGN_DOWN(out_ratio_1(out_size->height), Y_ALIGN);
-
-    correction_attr->fisheye_attr.fisheye_rgn_attr[1].view_mode       = OT_FISHEYE_VIEW_MODE_360_PANORAMA;
-    correction_attr->fisheye_attr.fisheye_rgn_attr[1].in_radius       = 0;
-    correction_attr->fisheye_attr.fisheye_rgn_attr[1].out_radius      = 1200; /* 1200: out_radius */
-    correction_attr->fisheye_attr.fisheye_rgn_attr[1].pan             = 180;  /* 180: pan */
-    correction_attr->fisheye_attr.fisheye_rgn_attr[1].tilt            = 180;  /* 180: tilt */
-    correction_attr->fisheye_attr.fisheye_rgn_attr[1].hor_zoom        = 4095; /* 4095: hor_zoom */
-    correction_attr->fisheye_attr.fisheye_rgn_attr[1].ver_zoom        = 4095; /* 4095: ver_zoom */
-    correction_attr->fisheye_attr.fisheye_rgn_attr[1].out_rect.x      = 0;
-    correction_attr->fisheye_attr.fisheye_rgn_attr[1].out_rect.y      =
-        OT_ALIGN_DOWN(out_ratio_1(out_size->height), Y_ALIGN);
-    correction_attr->fisheye_attr.fisheye_rgn_attr[1].out_rect.width  = out_size->width;
-    correction_attr->fisheye_attr.fisheye_rgn_attr[1].out_rect.height =
-        OT_ALIGN_DOWN(out_ratio_1(out_size->height), Y_ALIGN);
-}
-
-static td_void sample_vio_set_fisheye_param(ot_vi_pipe vi_pipe, ot_vi_chn vi_chn, ot_size *out_size)
-{
-    td_s32 ret;
-    ot_fisheye_correction_attr correction_attr;
-    ot_fisheye_cfg fisheye_cfg;
-
-    (td_void)memcpy_s(fisheye_cfg.lmf_coef, sizeof(g_lmf_coef), g_lmf_coef, sizeof(g_lmf_coef));
-    ret = ss_mpi_vi_set_pipe_fisheye_cfg(vi_pipe, &fisheye_cfg);
-    if (ret != TD_SUCCESS) {
-        sample_print("set fisheye cfg failed.ret:0x%x !\n", ret);
-    }
-
-    sample_vio_get_fisheye_correction_attr(&correction_attr, out_size);
-    ret = ss_mpi_vi_set_chn_fisheye(vi_pipe, vi_chn, &correction_attr);
-    if (ret != TD_SUCCESS) {
-        sample_print("set chn fisheye failed.ret:0x%x !\n", ret);
-    }
-}
-
-static td_s32 sample_vio_start_vi_ext_chn(ot_vi_pipe vi_pipe, ot_vi_chn vi_chn, ot_vi_chn vi_ext_chn)
-{
-    td_s32 ret;
-    ot_vi_ext_chn_attr ext_chn_attr;
-    ot_size out_size;
-
-    sample_comm_vi_get_size_by_sns_type(SENSOR0_TYPE, &out_size);
-
-    ext_chn_attr.bind_chn                       = vi_chn;
-    ext_chn_attr.src_type                       = OT_EXT_CHN_SRC_TYPE_BEFORE_FISHEYE;
-    ext_chn_attr.size.width                     = out_size.width;
-    ext_chn_attr.size.height                    = out_size.height;
-    ext_chn_attr.pixel_format                   = OT_PIXEL_FORMAT_YVU_SEMIPLANAR_420;
-    ext_chn_attr.video_format                   = OT_VIDEO_FORMAT_LINEAR;
-    ext_chn_attr.dynamic_range                  = OT_DYNAMIC_RANGE_SDR8;
-    ext_chn_attr.compress_mode                  = OT_COMPRESS_MODE_NONE;
-    ext_chn_attr.depth                          = 0;
-    ext_chn_attr.frame_rate_ctrl.src_frame_rate = -1;
-    ext_chn_attr.frame_rate_ctrl.dst_frame_rate = -1;
-    ret = ss_mpi_vi_set_ext_chn_attr(vi_pipe, vi_ext_chn, &ext_chn_attr);
-    if (ret != TD_SUCCESS) {
-        sample_print("set ext chn failed, ret: 0x%x\n", ret);
-        return TD_FAILURE;
-    }
-
-    ret = ss_mpi_vi_enable_chn(vi_pipe, vi_ext_chn);
-    if (ret != TD_SUCCESS) {
-        sample_print("enable ext chn failed, ret: 0x%x\n", ret);
-        return TD_FAILURE;
-    }
-
-    return TD_SUCCESS;
-}
-
-static td_void sample_vio_stop_vi_ext_chn(ot_vi_pipe vi_pipe, ot_vi_chn vi_ext_chn)
-{
-    td_s32 ret;
-
-    ret = ss_mpi_vi_disable_chn(vi_pipe, vi_ext_chn);
-    if (ret != TD_SUCCESS) {
-        sample_print("disable ext chn failed, ret: 0x%x\n", ret);
-    }
-}
-
-static td_s32 sample_vio_start_vi_vpss_double_chn_route(ot_vi_pipe vi_pipe, ot_vi_chn vi_chn, sample_vi_cfg *vi_cfg,
-                                                        ot_vpss_grp vpss_grp[], td_u32 grp_num)
-{
-    td_s32 ret;
-    sample_sns_type sns_type;
-    ot_size in_size;
-    const ot_vi_chn vi_ext_chn = 4;
-    const ot_vpss_chn vpss_chn = 0;
-
-    sns_type = SENSOR0_TYPE;
-    sample_comm_vi_get_size_by_sns_type(sns_type, &in_size);
-    sample_comm_vi_get_default_vi_cfg(sns_type, vi_cfg);
-    ret = sample_comm_vi_start_vi(vi_cfg);
-    if (ret != TD_SUCCESS) {
-        goto start_vi_failed;
-    }
-
-    ret = sample_vio_start_vi_ext_chn(vi_pipe, vi_chn, vi_ext_chn);
-    if (ret != TD_SUCCESS) {
-        goto start_vi_failed;
-    }
-
-    ot_unused(grp_num);
-
-    sample_comm_vi_bind_vpss(vi_pipe, vi_ext_chn, vpss_grp[0], vpss_chn);
-    ret = sample_vio_start_vpss(vpss_grp[0], &in_size);
-    if (ret != TD_SUCCESS) {
-        goto start_vpss0_failed;
-    }
-
-    sample_comm_vi_bind_vpss(vi_pipe, vi_chn, vpss_grp[1], vpss_chn);
-    ret = sample_vio_start_vpss(vpss_grp[1], &in_size);
-    if (ret != TD_SUCCESS) {
-        goto start_vpss1_failed;
-    }
-
-    return TD_SUCCESS;
-
-start_vpss1_failed:
-    sample_comm_vi_un_bind_vpss(vi_pipe, vi_chn, vpss_grp[1], vpss_chn);
-    sample_vio_stop_vpss(vpss_grp[0]);
-start_vpss0_failed:
-    sample_comm_vi_un_bind_vpss(vi_pipe, vi_ext_chn, vpss_grp[0], vpss_chn);
-    sample_vio_stop_vi_ext_chn(vi_pipe, vi_ext_chn);
-    sample_comm_vi_stop_vi(vi_cfg);
-start_vi_failed:
-    return ret;
-}
-
-static td_void sample_vio_stop_vi_vpss_double_chn_route(ot_vi_pipe vi_pipe, ot_vi_chn vi_chn, sample_vi_cfg *vi_cfg,
-                                                        ot_vpss_grp vpss_grp[], td_u32 grp_num)
-{
-    const ot_vi_chn vi_ext_chn = 4;
-    const ot_vpss_chn vpss_chn = 0;
-
-    ot_unused(grp_num);
-
-    sample_vio_stop_vpss(vpss_grp[1]);
-    sample_comm_vi_un_bind_vpss(vi_pipe, vi_chn, vpss_grp[1], vpss_chn);
-    sample_vio_stop_vpss(vpss_grp[0]);
-    sample_comm_vi_un_bind_vpss(vi_pipe, vi_ext_chn, vpss_grp[0], vpss_chn);
-    sample_vio_stop_vi_ext_chn(vi_pipe, vi_ext_chn);
-    sample_comm_vi_stop_vi(vi_cfg);
-}
-
-static td_s32 sample_vio_fisheye(td_void)
-{
-    td_s32 ret;
-    ot_vi_vpss_mode_type mode_type = OT_VI_ONLINE_VPSS_OFFLINE;
-    ot_vi_video_mode video_mode = OT_VI_VIDEO_MODE_NORM;
-    const ot_vi_pipe vi_pipe = 0;
-    const ot_vi_chn vi_chn = 0;
-    ot_vpss_grp vpss_grp[2] = {0, 1};
-    const td_u32 grp_num = 2;
-    sample_vi_cfg vi_cfg;
-    ot_size out_size;
-
-    ret = sample_vio_sys_init(mode_type, video_mode, VB_MULTI_YUV_CNT, VB_RAW_CNT_NONE);
-    if (ret != TD_SUCCESS) {
-        goto sys_init_failed;
-    }
-
-    ret = sample_vio_start_vi_vpss_double_chn_route(vi_pipe, vi_chn, &vi_cfg, vpss_grp, grp_num);
-    if (ret != TD_SUCCESS) {
-        goto start_vi_vpss_failed;
-    }
-
-    sample_comm_vi_get_size_by_sns_type(SENSOR0_TYPE, &out_size);
-    ret = sample_vio_start_venc_and_vo(vpss_grp, grp_num, &out_size);
-    if (ret != TD_SUCCESS) {
-        goto start_venc_and_vo_failed;
-    }
-
-    sample_vio_set_fisheye_param(vi_pipe, vi_chn, &out_size);
-    sample_get_char();
-
-    sample_vio_stop_venc_and_vo(vpss_grp, grp_num);
-
-start_venc_and_vo_failed:
-    sample_vio_stop_vi_vpss_double_chn_route(vi_pipe, vi_chn, &vi_cfg, vpss_grp, grp_num);
-start_vi_vpss_failed:
     sample_comm_sys_exit();
 sys_init_failed:
     return ret;
@@ -1312,9 +1343,10 @@ static td_s32 sample_vio_lowdelay(td_void)
         goto sys_init_failed;
     }
 
-    sns_type = SENSOR0_TYPE;
+    sns_type = g_sample_vio_sns_type;
     sample_comm_vi_get_size_by_sns_type(sns_type, &in_size);
     sample_comm_vi_get_default_vi_cfg(sns_type, &vi_cfg);
+    sample_vio_apply_rx0_cfg(&vi_cfg);
     ret = sample_comm_vi_start_vi(&vi_cfg);
     if (ret != TD_SUCCESS) {
         goto start_vi_failed;
@@ -1345,12 +1377,6 @@ start_vi_failed:
     sample_comm_sys_exit();
 sys_init_failed:
     return ret;
-}
-
-static td_s32 sample_vio_yuv_4mux(td_void)
-{
-    printf("Not support!\n");
-    return TD_SUCCESS;
 }
 
 static td_void sample_switch_user_pic(ot_vi_pipe vi_pipe)
@@ -1409,9 +1435,10 @@ static td_s32 sample_vio_user_pic(td_void)
         goto sys_init_failed;
     }
 
-    sns_type = SENSOR0_TYPE;
+    sns_type = g_sample_vio_sns_type;
     sample_comm_vi_get_size_by_sns_type(sns_type, &in_size);
     sample_comm_vi_get_default_vi_cfg(sns_type, &vi_cfg);
+    sample_vio_apply_rx0_cfg(&vi_cfg);
     ret = sample_comm_vi_start_vi(&vi_cfg);
     if (ret != TD_SUCCESS) {
         goto start_vi_failed;
@@ -1444,19 +1471,16 @@ sys_init_failed:
     return ret;
 }
 
+/* in_sizes: one size per grp, same order as vpss_grp (pipe i binds grp i) */
 static td_s32 sample_vio_start_multi_vi_vpss(sample_vi_cfg *vi_cfg, ot_vpss_grp *vpss_grp,
-                                             td_s32 dev_num, td_s32 grp_num)
+                                             td_s32 dev_num, td_s32 grp_num, const ot_size *in_sizes)
 {
     td_s32 ret;
     td_s32 i, j;
-    ot_size in_size;
-    sample_sns_type sns_type = SENSOR0_TYPE; /* default: use same sensors */
 
     if (dev_num != grp_num) {
         return TD_FAILURE;
     }
-
-    sample_comm_vi_get_size_by_sns_type(sns_type, &in_size);
 
     for (i = 0; i < dev_num; i++) {
         ret = sample_comm_vi_start_vi(&vi_cfg[i]);
@@ -1470,7 +1494,7 @@ static td_s32 sample_vio_start_multi_vi_vpss(sample_vi_cfg *vi_cfg, ot_vpss_grp 
     }
 
     for (i = 0; i < grp_num; i++) {
-        ret = sample_vio_start_vpss(vpss_grp[i], &in_size);
+        ret = sample_vio_start_vpss(vpss_grp[i], &in_sizes[i]);
         if (ret != TD_SUCCESS) {
             goto start_vpss_failed;
         }
@@ -1507,8 +1531,9 @@ static td_s32 sample_vio_two_sensor(td_void)
     const td_u32 grp_num = 2; /* 2 vpss grp */
     const ot_vpss_chn vpss_chn = 0;
     sample_vi_cfg vi_cfg[2];
-    sample_sns_type sns_type = SENSOR0_TYPE;
+    sample_sns_type sns_type = g_sample_vio_sns_type;
     ot_size in_size;
+    ot_size in_sizes[2]; /* 2: one per grp, both sensors are the same type here */
 
     ret = sample_vio_sys_init(mode_type, video_mode, VB_DOUBLE_YUV_CNT, VB_WDR_RAW_CNT);
     if (ret != TD_SUCCESS) {
@@ -1516,13 +1541,15 @@ static td_s32 sample_vio_two_sensor(td_void)
     }
 
     sample_vi_get_two_sensor_vi_cfg(sns_type, &vi_cfg[0], &vi_cfg[1]);
-    ret = sample_vio_start_multi_vi_vpss(vi_cfg, vpss_grp, 2, 2);  /* start 2 route */
+    sample_comm_vi_get_size_by_sns_type(sns_type, &in_size);
+    in_sizes[0] = in_size;
+    in_sizes[1] = in_size;
+    ret = sample_vio_start_multi_vi_vpss(vi_cfg, vpss_grp, 2, 2, in_sizes);  /* start 2 route */
     if (ret != TD_SUCCESS) {
         goto start_vi_vpss_failed;
     }
 
-    sample_comm_vi_get_size_by_sns_type(sns_type, &in_size);
-    ret = sample_vio_start_venc_and_vo(vpss_grp, grp_num, &in_size);
+    ret = sample_vio_start_venc_and_vo(vpss_grp, grp_num, in_sizes);
     if (ret != TD_SUCCESS) {
         goto start_venc_and_vo_failed;
     }
@@ -1544,60 +1571,75 @@ sys_init_failed:
     return ret;
 }
 
-static td_void sample_vi_get_four_vi_cfg(sample_sns_type sns_type, sample_vi_cfg *vi_cfg, td_s32 dev_num)
-{
-    td_s32 i;
-
-    for (i = 0; i < dev_num; i++) {
-        sample_comm_vi_get_default_vi_cfg(sns_type, &vi_cfg[i]);
-        sample_comm_vi_get_mipi_info_by_dev_id(sns_type, i, &vi_cfg[i].mipi_info);
-        vi_cfg[i].mipi_info.divide_mode = LANE_DIVIDE_MODE_3;
-
-        vi_cfg[i].dev_info.vi_dev = i;
-        vi_cfg[i].bind_pipe.pipe_id[0] = i;
-        vi_cfg[i].grp_info.grp_num = 1;
-        vi_cfg[i].grp_info.fusion_grp[0] = i;
-        vi_cfg[i].grp_info.fusion_grp_attr[0].pipe_id[0] = i;
-
-        vi_cfg[i].sns_info.sns_clk_src = i;
-        vi_cfg[i].sns_info.sns_rst_src = i;
-    }
-
-    vi_cfg[0].sns_info.bus_id = 2; /* arg0: i2c5 */
-    vi_cfg[1].sns_info.bus_id = 3; /* arg1: i2c3 */
-    vi_cfg[2].sns_info.bus_id = 5; /* arg2: i2c5 */
-    vi_cfg[3].sns_info.bus_id = 4; /* arg3: i2c4 */
-}
-
-/* Set pin_mux i2c2-5 & sensor0-3 & sensor_slave0/1_en & MIPI0 & MIPI1 before using this sample! */
-static td_s32 sample_vio_four_sensor(td_void)
+/* imx219 on MIPI_RX0 (devno=0, lane 0/2, i2c3) + sc4336 on MIPI_RX1 (devno=2,
+ * lane 4/6, i2c0) dual view; fixed wiring, each pipe runs its own ISP lib and
+ * VPSS/VENC work at the sensor's own size (VB pools sized for the bigger one) */
+static td_s32 sample_vio_dual_imx219_sc4336(td_void)
 {
     td_s32 ret;
-    ot_vi_vpss_mode_type mode_type = OT_VI_OFFLINE_VPSS_ONLINE;
+    td_s32 i, j;
+    ot_vi_vpss_mode_type mode_type = OT_VI_OFFLINE_VPSS_OFFLINE;
     ot_vi_video_mode video_mode = OT_VI_VIDEO_MODE_NORM;
+    ot_vi_pipe vi_pipe[2] = {0, 1}; /* 2 pipe: pipe0=MIPI_RX0, pipe1=MIPI_RX1 */
     const ot_vi_chn vi_chn = 0;
-    ot_vpss_grp vpss_grp[4] = {0, 1, 2, 3}; /* 4 vpss grp:0/1/2/3 */
-    const td_u32 grp_num = 4; /* 4 vpss grp */
+    ot_vpss_grp vpss_grp[2] = {0, 1}; /* 2 vpss grp */
+    const td_u32 grp_num = 2; /* 2 vpss grp */
     const ot_vpss_chn vpss_chn = 0;
-    sample_vi_cfg vi_cfg[OT_VI_MAX_DEV_NUM];
-    sample_sns_type sns_type = SENSOR0_TYPE;
-    ot_size in_size;
-    td_s32 i;
+    sample_vi_cfg vi_cfg[2];
+    ot_size in_sizes[2]; /* 2: one per grp, [0]=imx219 [1]=sc4336 */
 
-    ret = sample_vio_sys_init(mode_type, video_mode, VB_MULTI_YUV_CNT, VB_MULTI_RAW_CNT);
+    /* VB pools sized for imx219 (3280x2464), the bigger of the two sensors */
+    ret = sample_vio_sys_init_size(mode_type, video_mode, VB_DOUBLE_YUV_CNT, VB_LINEAR_RAW_CNT,
+        SONY_IMX219_MIPI_4M_30FPS_12BIT);
     if (ret != TD_SUCCESS) {
         goto sys_init_failed;
     }
 
-    sample_comm_vi_get_size_by_sns_type(sns_type, &in_size);
+    /* pipe0: imx219 on MIPI_RX0, devno=0, lane 0/2, i2c3 */
+    sample_comm_vi_get_default_vi_cfg(SONY_IMX219_MIPI_4M_30FPS_12BIT, &vi_cfg[0]);
+    g_sample_vio_route = 0; /* pin RX0 for pipe0 */
+    sample_vio_apply_rx0_cfg(&vi_cfg[0]);
+    /* divide_mode 是 MIPI RX 全局 lane 分割, 两组 cfg 必须一致, 统一为 mode2 */
+    vi_cfg[0].mipi_info.divide_mode = LANE_DIVIDE_MODE_2;
 
-    sample_vi_get_four_vi_cfg(sns_type, vi_cfg, OT_VI_MAX_DEV_NUM);
-    ret = sample_vio_start_multi_vi_vpss(vi_cfg, vpss_grp, OT_VI_MAX_DEV_NUM, OT_VI_MAX_DEV_NUM); // 4 route
-    if (ret != TD_SUCCESS) {
-        goto start_vi_vpss_failed;
+    /* pipe1: sc4336 on MIPI_RX1 (default attr is already devno=2, lane 4/6), i2c0 */
+    sample_comm_vi_get_default_vi_cfg(SMARTSENS_SC4336_MIPI_4M_30FPS_10BIT, &vi_cfg[1]);
+    vi_cfg[1].sns_info.bus_id = 0; /* i2c0 */
+    vi_cfg[1].sns_info.sns_clk_src = 1; /* SENSOR1_CLK: sc4336 has no on-module oscillator */
+    vi_cfg[1].sns_info.sns_rst_src = 1; /* SENSOR1_RSTN */
+    vi_cfg[1].mipi_info.divide_mode = LANE_DIVIDE_MODE_2;
+    vi_cfg[1].mipi_info.mipi_dev = 2; /* combo dev 2 */
+    vi_cfg[1].mipi_info.combo_dev_attr.devno = 2;
+    vi_cfg[1].mipi_info.ext_data_type_attr.devno = 2;
+    vi_cfg[1].dev_info.vi_dev = 2;
+    vi_cfg[1].bind_pipe.pipe_num = 1;
+    vi_cfg[1].bind_pipe.pipe_id[0] = 1; /* pipe_info[0] follows */
+    vi_cfg[1].grp_info.grp_num = 1;
+    vi_cfg[1].grp_info.fusion_grp[0] = 1;
+    vi_cfg[1].grp_info.fusion_grp_attr[0].pipe_id[0] = 1;
+
+    sample_comm_vi_get_size_by_sns_type(SONY_IMX219_MIPI_4M_30FPS_12BIT, &in_sizes[0]);
+    sample_comm_vi_get_size_by_sns_type(SMARTSENS_SC4336_MIPI_4M_30FPS_10BIT, &in_sizes[1]);
+
+    for (i = 0; i < (td_s32)grp_num; i++) {
+        ret = sample_comm_vi_start_vi(&vi_cfg[i]);
+        if (ret != TD_SUCCESS) {
+            goto start_vi_failed;
+        }
     }
 
-    ret = sample_vio_start_venc_and_vo(vpss_grp, grp_num, &in_size);
+    for (i = 0; i < (td_s32)grp_num; i++) {
+        sample_comm_vi_bind_vpss(vi_pipe[i], vi_chn, vpss_grp[i], vpss_chn);
+    }
+
+    for (i = 0; i < (td_s32)grp_num; i++) {
+        ret = sample_vio_start_vpss(vpss_grp[i], &in_sizes[i]);
+        if (ret != TD_SUCCESS) {
+            goto start_vpss_failed;
+        }
+    }
+
+    ret = sample_vio_start_venc_and_vo(vpss_grp, grp_num, in_sizes);
     if (ret != TD_SUCCESS) {
         goto start_venc_and_vo_failed;
     }
@@ -1607,12 +1649,26 @@ static td_s32 sample_vio_four_sensor(td_void)
     sample_vio_stop_venc_and_vo(vpss_grp, grp_num);
 
 start_venc_and_vo_failed:
-    for (i = 0; i < OT_VI_MAX_DEV_NUM; i++) {
+    for (i = 0; i < (td_s32)grp_num; i++) {
         sample_vio_stop_vpss(vpss_grp[i]);
-        sample_comm_vi_un_bind_vpss(i, vi_chn, vpss_grp[i], vpss_chn);
+        sample_comm_vi_un_bind_vpss(vi_pipe[i], vi_chn, vpss_grp[i], vpss_chn);
+        sample_comm_vi_stop_vi(&vi_cfg[i]);
     }
-    sample_comm_vi_stop_four_vi(vi_cfg, OT_VI_MAX_DEV_NUM);
-start_vi_vpss_failed:
+    goto sys_exit_failed;
+start_vpss_failed:
+    for (j = i - 1; j >= 0; j--) {
+        sample_vio_stop_vpss(vpss_grp[j]);
+    }
+    for (i = 0; i < (td_s32)grp_num; i++) {
+        sample_comm_vi_un_bind_vpss(vi_pipe[i], vi_chn, vpss_grp[i], vpss_chn);
+        sample_comm_vi_stop_vi(&vi_cfg[i]);
+    }
+    goto sys_exit_failed;
+start_vi_failed:
+    for (j = i - 1; j >= 0; j--) {
+        sample_comm_vi_stop_vi(&vi_cfg[j]);
+    }
+sys_exit_failed:
     sample_comm_sys_exit();
 sys_init_failed:
     return ret;
@@ -1620,21 +1676,23 @@ sys_init_failed:
 
 static td_void sample_vio_usage(char *prg_name)
 {
-    printf("usage : %s <index> \n", prg_name);
+    printf("usage : %s <index> [rx] [vo] \n", prg_name);
+    printf("rx    : camera route, 0: MIPI_RX0(i2c3) 1: MIPI_RX1(i2c0), default auto-detect.\n");
+    printf("vo    : HDMI output timing, 30: 1080P30(default) 60: 1080P60.\n");
     printf("index:\n");
     printf("    (0) all mode route          :vi linear(Online/Offline) -> vpss(Online/Offline) -> venc && vo.\n");
-    printf("    (1) wdr route               :vi wdr(Online) -> vpss(Offline) -> venc && vo.\n");
-    printf("    (2) fpn calibrate & correct :vi fpn calibrate & correct -> vpss -> venc && vo.\n");
-    printf("    (3) ldc & dis               :vi ldc & dis -> vpss -> venc && vo.\n");
-    printf("    (4) fisheye                 :vi fisheye(phys_chn + ext_chn) -> vpss -> venc && vo.\n");
-    printf("    (5) low delay               :vi(pipe & chn lowdelay) -> vpss(lowdelay) -> venc && vo.\n");
-    printf("    (6) input yuv mux           :vi 4mux yuv input -> vpss -> venc && vo.\n");
-    printf("    (7) user pic                :vi user pic (offline) -> vpss -> venc && vo.\n");
-    printf("    (8) two sensor              :vi two sensor (offline) -> vpss -> venc && vo.\n");
-    printf("    (9) four sensor             :vi four sensor (offline) -> vpss -> venc && vo.\n");
-    printf("    (10) switch mode            :vi linear switch to wdr -> vpss -> venc && vo.\n");
-    printf("    (11) wdr send route         :vi wdr(offline) -> isp_runonce -> vpss(Offline) -> venc && vo.\n");
-    printf("    (12) switch resolution      :vi 4K switch to FHD -> vpss -> venc && vo.\n");
+    printf("    (1) ldc & dis               :vi ldc & dis -> vpss -> venc && vo.\n");
+    printf("    (2) low delay               :vi(pipe & chn lowdelay) -> vpss(lowdelay) -> venc && vo.\n");
+    printf("    (3) user pic                :vi user pic (offline) -> vpss -> venc && vo.\n");
+    printf("    (4) two imx219 sensor       :vi two imx219 (offline) -> vpss -> venc && vo.\n");
+    printf("    (5) imx219+sc4336 dual      :vi imx219 rx0 + sc4336 rx1 (offline) -> vpss -> venc && vo.\n");
+    printf("    (6) switch resolution       :vi 4K switch to FHD -> vpss -> venc && vo.\n");
+    printf("    (7) rx0 (auto, imx219)      :vi(devno=0 lane0/2 divide_mode0 i2c3) -> vpss -> venc && vo.\n");
+    printf("    (8) rx1 (auto, imx219)      :vi(devno=2 lane4/6 divide_mode2 i2c0) -> vpss -> venc && vo.\n");
+    printf("    (9) sc4336 rx1 (fixed)      :vi(devno=2 lane4/6 divide_mode2 i2c0) -> vpss -> venc && vo.\n");
+    printf("    (10) v4l2 loopback preview  :all cameras -> vpss(NV12 1080p) -> video8/9(nv12)+video10/11(bgrx),\n");
+    printf("                                  rx pins one camera, no vo/venc.\n");
+    printf("sensor type is auto-identified by chip id at startup (imx219 / sc4336).\n");
 }
 
 static td_void sample_vio_handle_sig(td_s32 signo)
@@ -1663,41 +1721,35 @@ static td_s32 sample_vio_execute_case(td_u32 case_index)
         case 0: /* 0 all mode route */
             ret = sample_vio_all_mode();
             break;
-        case 1: /* 1 wdr route */
-            ret = sample_vio_wdr();
-            break;
-        case 2: /* 2 fpn calibrate and correct */
-            ret = sample_vio_fpn();
-            break;
-        case 3: /* 3 ldc and dis */
+        case 1: /* 1 ldc and dis */
             ret = sample_vio_ldc_dis();
             break;
-        case 4: /* 4 fisheye */
-            ret = sample_vio_fisheye();
-            break;
-        case 5: /* 5 low delay */
+        case 2: /* 2 low delay */
             ret = sample_vio_lowdelay();
             break;
-        case 6: /* 6 yuv input mux */
-            ret = sample_vio_yuv_4mux();
-            break;
-        case 7: /* 7 user pic */
+        case 3: /* 3 user pic */
             ret = sample_vio_user_pic();
             break;
-        case 8: /* 8 two sensor */
+        case 4: /* 4 two sensor (both same auto-detected type, e.g. two imx219) */
             ret = sample_vio_two_sensor();
             break;
-        case 9: /* 9 four sensor */
-            ret = sample_vio_four_sensor();
+        case 5: /* 5 imx219 on MIPI_RX0 + sc4336 on MIPI_RX1 dual view (fixed wiring) */
+            ret = sample_vio_dual_imx219_sc4336();
             break;
-        case 10: /* 10 switch mode */
-            ret = sample_vio_switch_mode();
-            break;
-        case 11: /* 11 wdr runonce route */
-            ret = sample_vio_wdr_send_frame();
-            break;
-        case 12: /* 12 switch resolution */
+        case 6: /* 6 switch resolution */
             ret = sample_vio_switch_resolution();
+            break;
+        case 7: /* 7 imx219 on MIPI_RX0 (devno=0, lane 0/2, divide mode 0, i2c3) */
+            ret = sample_vio_rx0_i2c3();
+            break;
+        case 8: /* 8 imx219 on MIPI_RX1 (devno=2, lane 4/6, divide mode 2) */
+            ret = sample_vio_rx1_mode2();
+            break;
+        case 9: /* 9 sc4336 on MIPI_RX1 (devno=2, lane 4/6, divide mode 2, i2c0) */
+            ret = sample_vio_sc4336_rx1_mode2();
+            break;
+        case 10: /* 10 v4l2 loopback preview (desktop apps read the loopback devices) */
+            ret = sample_vio_v4l2_loopback();
             break;
         default:
             ret = TD_FAILURE;
@@ -1828,7 +1880,7 @@ td_s32 main(td_s32 argc, td_char *argv[])
     td_s32 ret;
     td_u32 index;
 
-    if (argc != 2) { /* 2:arg num */
+    if (argc != 2 && argc != 3 && argc != 4) { /* 2/3/4:arg num, argv[2]: camera route 0/1, argv[3]: vo timing 30/60 */
         sample_vio_usage(argv[0]);
         return TD_FAILURE;
     }
@@ -1856,7 +1908,30 @@ td_s32 main(td_s32 argc, td_char *argv[])
     SDK_init();
 #endif
 
+    if (argc >= 3) { /* 3:arg num */
+        if (strlen(argv[2]) != 1 || !check_digit(argv[2][0]) || argv[2][0] > '1') { /* route: 0/1 only */
+            sample_vio_usage(argv[0]);
+            return TD_FAILURE;
+        }
+        g_sample_vio_route = argv[2][0] - '0'; /* 0: MIPI_RX0(i2c3), 1: MIPI_RX1(i2c0) */
+        g_sample_vio_route_pinned = TD_TRUE;
+    }
+    if (argc == 4) { /* 4:arg num */
+        if ((strcmp(argv[3], "30") != 0) && (strcmp(argv[3], "60") != 0)) { /* vo timing: 30/60 only */
+            sample_vio_usage(argv[0]);
+            return TD_FAILURE;
+        }
+        g_vo_cfg.intf_sync = (argv[3][0] == '6') ? OT_VO_OUT_1080P60 : OT_VO_OUT_1080P30;
+    }
     index = atoi(argv[1]);
+    /* 固定路由 case 在探测前预置, 避免 detect_route 误报 auto-detected 路由 */
+    if (index == 7) {
+        g_sample_vio_route = 0; /* case 7 pins MIPI_RX0 */
+    } else if (index == 8 || index == 9) {
+        g_sample_vio_route = 1; /* case 8/9 pin MIPI_RX1 */
+    }
+    sample_vio_detect_route();
+
     ret = sample_vio_execute_case(index);
     if ((ret == TD_SUCCESS) && (g_sig_flag == 0)) {
         printf("\033[0;32mprogram exit normally!\033[0;39m\n");

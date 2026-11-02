@@ -38,7 +38,7 @@
 static ot_payload_type g_payload_type = OT_PT_AAC;
 static td_bool g_aio_resample  = TD_FALSE;
 static td_bool g_user_get_mode  = TD_FALSE;
-static td_bool g_ao_volume_ctrl = TD_FALSE;
+static td_bool g_ao_volume_ctrl = TD_FALSE; /* 音量默认已在 start_ao/cfg_acodec 拉满; 置 TRUE 则走轮转演示 */
 static ot_audio_sample_rate g_in_sample_rate  = OT_AUDIO_SAMPLE_RATE_BUTT;
 static ot_audio_sample_rate g_out_sample_rate = OT_AUDIO_SAMPLE_RATE_BUTT;
 /* 0: close, 1: record, 2: talk, 3: talkv2 */
@@ -1808,6 +1808,101 @@ td_s32 sample_audio_register_vqe_module(td_void)
 }
 #endif
 
+/* function : read pcm file(case6 res_chn0.pcm, 24kHz 16bit mono), then send AO */
+td_s32 sample_audio_ao_play_pcm(td_void)
+{
+    td_s32 ret;
+    td_u32 ao_chn_cnt;
+    ot_audio_dev ao_dev;
+    const ot_ao_chn ao_chn = 0;
+    ot_aio_attr aio_attr = {0};
+    ot_audio_frame frame = {0};
+    FILE *pcm_fd = TD_NULL;
+    td_u8 *frame_buf = TD_NULL;
+    td_u32 total_bytes = 0;
+    const td_u32 frame_points = 480; /* 480 points = 20ms @ 24kHz */
+
+    pcm_fd = fopen("res_chn0.pcm", "rb");
+    if (pcm_fd == TD_NULL) {
+        printf("%s: open res_chn0.pcm failed(run case6 first)\n", __FUNCTION__);
+        return TD_FAILURE;
+    }
+
+#ifdef OT_ACODEC_TYPE_INNER
+    ao_dev = SAMPLE_AUDIO_INNER_AO_DEV;
+    aio_attr.clk_share  = 1;
+    aio_attr.i2s_type   = OT_AIO_I2STYPE_INNERCODEC;
+#else
+    ao_dev = SAMPLE_AUDIO_EXTERN_AO_DEV;
+    aio_attr.clk_share  = 1;
+    aio_attr.i2s_type   = OT_AIO_I2STYPE_EXTERN;
+#endif
+    aio_attr.sample_rate         = OT_AUDIO_SAMPLE_RATE_24000;
+    aio_attr.bit_width           = OT_AUDIO_BIT_WIDTH_16;
+    aio_attr.work_mode           = OT_AIO_MODE_I2S_MASTER;
+    aio_attr.snd_mode            = OT_AUDIO_SOUND_MODE_MONO;
+    aio_attr.expand_flag         = 0;
+    aio_attr.frame_num           = 4; /* ao buffer depth */
+    aio_attr.point_num_per_frame = frame_points;
+    aio_attr.chn_cnt             = 1;
+
+    ao_chn_cnt = aio_attr.chn_cnt;
+    ret = sample_comm_audio_start_ao(ao_dev, ao_chn_cnt, &aio_attr, OT_AUDIO_SAMPLE_RATE_24000, TD_FALSE);
+    if (ret != TD_SUCCESS) {
+        sample_dbg(ret);
+        fclose(pcm_fd);
+        return ret;
+    }
+
+    /* config codec(this also sets output volume to max 6dB) */
+    ret = sample_comm_audio_cfg_acodec(&aio_attr);
+    if (ret != TD_SUCCESS) {
+        sample_dbg(ret);
+        goto play_pcm_err;
+    }
+
+    frame_buf = (td_u8 *)malloc(frame_points * sizeof(td_s16));
+    if (frame_buf == TD_NULL) {
+        printf("%s: malloc frame buf failed\n", __FUNCTION__);
+        goto play_pcm_err;
+    }
+
+    printf("playing res_chn0.pcm(24kHz 16bit mono), Ctrl+C to stop\n");
+
+    while ((g_sample_audio_exit != TD_TRUE) && (feof(pcm_fd) == 0)) {
+        td_u32 read_len = (td_u32)fread(frame_buf, 1, frame_points * sizeof(td_s16), pcm_fd);
+        if (read_len == 0) {
+            break;
+        }
+
+        frame.bit_width    = OT_AUDIO_BIT_WIDTH_16;
+        frame.snd_mode     = OT_AUDIO_SOUND_MODE_MONO;
+        frame.virt_addr[0] = frame_buf;
+        frame.len          = read_len;
+
+        ret = ss_mpi_ao_send_frame(ao_dev, ao_chn, &frame, 1000); /* 1000ms timeout */
+        if (ret != TD_SUCCESS) {
+            printf("%s: ss_mpi_ao_send_frame failed with %#x!\n", __FUNCTION__, ret);
+            break;
+        }
+        total_bytes += read_len;
+    }
+
+    printf("play done, %u bytes sent\n", total_bytes);
+
+    free(frame_buf);
+    frame_buf = TD_NULL;
+
+play_pcm_err:
+    ret = sample_comm_audio_stop_ao(ao_dev, ao_chn_cnt, TD_FALSE);
+    if (ret != TD_SUCCESS) {
+        sample_dbg(ret);
+    }
+
+    fclose(pcm_fd);
+    return TD_SUCCESS;
+}
+
 td_void sample_audio_usage(td_void)
 {
     printf("\n\n/usage:./sample_audio <index>/\n");
@@ -1819,6 +1914,7 @@ td_void sample_audio_usage(td_void)
     printf("\t4:  start AI to AO(HDMI) loop\n");
     printf("\t5:  start AI to AO(sys_chn) loop\n");
     printf("\t6:  start AI, then send to resample, save it\n");
+    printf("\t7:  read pcm file(res_chn0.pcm from case 6), then send AO\n");
 }
 
 /* function : to process abnormal case */
@@ -1864,6 +1960,10 @@ static td_void main_inner(td_u32 index)
             sample_audio_ai_to_ext_resample();
             break;
         }
+        case 7: { /* 7:file(pcm)->ao */
+            sample_audio_ao_play_pcm();
+            break;
+        }
         default: {
             break;
         }
@@ -1892,7 +1992,7 @@ td_s32 main(int argc, char *argv[])
     }
 
     if ((strlen(argv[1]) != 1) ||
-        (argv[1][0] < '0' || argv[1][0] > '6')) { /* 6:arg num */
+        (argv[1][0] < '0' || argv[1][0] > '7')) { /* 7:arg num */
         sample_audio_usage();
         return TD_FAILURE;
     }

@@ -531,6 +531,71 @@ static td_void sample_comm_vo_hdmi_convert_sync(ot_vo_intf_sync intf_sync, ot_hd
     }
 }
 
+/*
+ * Some sinks omit uncommon timings (1080P30/1080P50/4K30 etc.) from their EDID
+ * and can't sync to them (black screen). When the requested HDMI format is
+ * missing from the sink capability table, fall back to the mandatory 60Hz
+ * variant instead of outputting a timing the sink never declared.
+ */
+ot_vo_intf_sync sample_comm_vo_adapt_sync_to_sink(ot_vo_intf_sync intf_sync)
+{
+    typedef struct {
+        ot_vo_intf_sync from;
+        ot_vo_intf_sync to;
+    } vo_sync_fallback;
+    static const vo_sync_fallback fallback_tbl[] = {
+        { OT_VO_OUT_1080P24, OT_VO_OUT_1080P60 },
+        { OT_VO_OUT_1080P25, OT_VO_OUT_1080P60 },
+        { OT_VO_OUT_1080P30, OT_VO_OUT_1080P60 },
+        { OT_VO_OUT_1080I50, OT_VO_OUT_1080P60 },
+        { OT_VO_OUT_1080I60, OT_VO_OUT_1080P60 },
+        { OT_VO_OUT_1080P50, OT_VO_OUT_1080P60 },
+        { OT_VO_OUT_720P50,  OT_VO_OUT_720P60 },
+        { OT_VO_OUT_3840x2160_24, OT_VO_OUT_3840x2160_60 },
+        { OT_VO_OUT_3840x2160_25, OT_VO_OUT_3840x2160_60 },
+        { OT_VO_OUT_3840x2160_30, OT_VO_OUT_3840x2160_60 },
+        { OT_VO_OUT_3840x2160_50, OT_VO_OUT_3840x2160_60 },
+    };
+    ot_hdmi_sink_capability cap;
+    td_s32 ret = TD_FAILURE;
+    td_u32 i;
+
+    if ((intf_sync < OT_VO_OUT_PAL) || (intf_sync >= OT_VO_OUT_BUTT)) {
+        return intf_sync;
+    }
+    if (ss_mpi_hdmi_init() != TD_SUCCESS) {
+        return intf_sync;
+    }
+    if (ss_mpi_hdmi_open(OT_HDMI_ID_0) != TD_SUCCESS) {
+        (td_void)ss_mpi_hdmi_deinit();
+        return intf_sync;
+    }
+    /* EDID may not be captured right after open, retry a while */
+    for (i = 0; i < 5; i++) { /* 5: retry times */
+        ret = ss_mpi_hdmi_get_sink_capability(OT_HDMI_ID_0, &cap);
+        if ((ret == TD_SUCCESS) && (cap.is_connected == TD_TRUE)) {
+            break;
+        }
+        usleep(100 * 1000); /* 100ms each retry */
+    }
+    if ((ret == TD_SUCCESS) && (cap.is_connected == TD_TRUE) &&
+        (cap.support_video_format[g_vo_hdmi_sync[intf_sync]] == TD_FALSE)) {
+        for (i = 0; i < sizeof(fallback_tbl) / sizeof(fallback_tbl[0]); i++) {
+            if ((fallback_tbl[i].from == intf_sync) &&
+                (cap.support_video_format[g_vo_hdmi_sync[fallback_tbl[i].to]] == TD_TRUE)) {
+                printf("sink %c%c%c: hdmi fmt %d not in EDID, intf_sync %d -> %d\n",
+                    cap.manufacture_name[0], cap.manufacture_name[1], cap.manufacture_name[2],
+                    g_vo_hdmi_sync[intf_sync], intf_sync, fallback_tbl[i].to);
+                intf_sync = fallback_tbl[i].to;
+                break;
+            }
+        }
+    }
+    (td_void)ss_mpi_hdmi_close(OT_HDMI_ID_0);
+    (td_void)ss_mpi_hdmi_deinit();
+    return intf_sync;
+}
+
 td_s32 sample_comm_vo_hdmi_start(ot_vo_intf_sync intf_sync)
 {
     ot_hdmi_attr attr;
@@ -724,6 +789,7 @@ td_s32 sample_comm_vo_start_vo(const sample_vo_cfg *vo_config)
     td_s32 ret;
     ot_vo_dev vo_dev;
     ot_vo_layer vo_layer;
+    ot_vo_intf_sync intf_sync;
     ot_vo_pub_attr vo_pub_attr = { 0 };
     ot_vo_video_layer_attr layer_attr = { 0 };
 
@@ -732,9 +798,14 @@ td_s32 sample_comm_vo_start_vo(const sample_vo_cfg *vo_config)
     vo_dev = vo_config->vo_dev;
     vo_layer = vo_config->vo_dev;
 
+    intf_sync = vo_config->intf_sync;
+    if (vo_config->vo_intf_type & OT_VO_INTF_HDMI) {
+        intf_sync = sample_comm_vo_adapt_sync_to_sink(intf_sync);
+    }
+
     /* set and start VO device vo_dev#. */
     vo_pub_attr.intf_type = vo_config->vo_intf_type;
-    vo_pub_attr.intf_sync = vo_config->intf_sync;
+    vo_pub_attr.intf_sync = intf_sync;
     vo_pub_attr.bg_color = vo_config->bg_color;
     (td_void)memcpy_s(&vo_pub_attr.sync_info, sizeof(ot_vo_sync_info), &vo_config->sync_info, sizeof(ot_vo_sync_info));
     ret = sample_comm_vo_start_dev(vo_dev, &vo_pub_attr, &vo_config->user_sync, vo_config->dev_frame_rate);
@@ -771,7 +842,7 @@ td_s32 sample_comm_vo_start_vo(const sample_vo_cfg *vo_config)
 
     /* start hdmi device. note : do this after vo device started. */
     if (vo_config->vo_intf_type & OT_VO_INTF_HDMI) {
-        (td_void)sample_comm_vo_hdmi_start(vo_config->intf_sync);
+        (td_void)sample_comm_vo_hdmi_start(intf_sync);
     }
 
     /* start bt1120 device. note : do this after vo device started. */

@@ -111,7 +111,7 @@ read_bmp_failed:
     return TD_FAILURE;
 }
 
-static td_bool is_support_bmp_file(const osd_bit_map_info *bmp_info, td_u16 bpp_threshold)
+static td_bool is_support_bmp_file(osd_bit_map_info *bmp_info, td_u16 bpp_threshold)
 {
     td_u16 bpp;
 
@@ -127,8 +127,7 @@ static td_bool is_support_bmp_file(const osd_bit_map_info *bmp_info, td_u16 bpp_
     }
 
     if (bmp_info->bmp_header.bi_height < 0) {
-        printf("bmp_info.bmp_header.bi_height < 0\n");
-        return TD_FALSE;
+        bmp_info->bmp_header.bi_height = -bmp_info->bmp_header.bi_height; /* top-down BMP */
     }
 
     return TD_TRUE;

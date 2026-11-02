@@ -108,7 +108,9 @@ static td_s32 del_list_node(const td_u32 private_data, const td_char *name)
     ot_entry_list *tmp = g_proc_head;
     ot_entry_list *pre = g_proc_head;
     while (tmp != NULL) {
-        if (tmp->private_data == private_data && (!strncmp(tmp->entry_name, name, strlen(name)))) {
+        /* entry_name 建节点时 memset 清零后整串拷入, 按数组全长比较做精确匹配;
+         * 原实现按 strlen(name) 前缀比较, "vb" 会误配 "vb_user" */
+        if (tmp->private_data == private_data && (!strncmp(tmp->entry_name, name, sizeof(tmp->entry_name)))) {
             if (tmp == pre) { // del head
                 g_proc_head = tmp->next;
             } else {
@@ -122,6 +124,19 @@ static td_s32 del_list_node(const td_u32 private_data, const td_char *name)
         tmp = tmp->next;
     }
     return -1;
+}
+
+/* 只按名字查在册情况(不查归属): 名字被其他用户态进程占有时返回 1 */
+static td_s32 find_list_node_other_owner(const td_u32 private_data, const td_char *name)
+{
+    ot_entry_list *tmp = g_proc_head;
+    while (tmp != NULL) {
+        if (tmp->private_data != private_data && (!strncmp(tmp->entry_name, name, sizeof(tmp->entry_name)))) {
+            return 1;
+        }
+        tmp = tmp->next;
+    }
+    return 0;
 }
 
 static td_void del_list(td_void)
@@ -236,11 +251,23 @@ static td_slong ot_proc_ioctl(td_u32 cmd, td_ulong para, td_void *private_data)
                 osal_printk("[%s,line:%d]Error: invalied name.\n", OT_PROC_PFX, __LINE__);
                 break;
             }
-            osal_remove_proc_entry(proc_name->name, NULL);
-            ret = del_list_node((td_u32)(uintptr_t)private_data, proc_name->name);
-            if (ret != 0) {
-                osal_printk("ot_proc delete entry failed\n");
+            /* 归属规则(板级实证后的折衷):
+             * (1) caller 自己注册的条目 -> 允许删;
+             * (2) 名字被【其他用户态进程】占用 -> 拒绝, 防止误删常驻进程
+             *     (如 sample_gfbg)的注册造成其 use-after-free;
+             * (3) 名字不在本驱动登记表(如 ot_base 等 ko 经 osal_proc 注册的
+             *     /proc/umap/*) -> 允许删: 媒体库 SDK_init 的先删后注册流程
+             *     依赖清理这些条目, 全部拒绝会让 SDK_init 直接 EPERM 失败。
+             *     不在册时 osal_remove_proc 只在确认命中才释放(见 osal_proc.c),
+             *     不会重现 kfree 野指针 panic。 */
+            if (del_list_node((td_u32)(uintptr_t)private_data, proc_name->name) != TD_SUCCESS) {
+                if (find_list_node_other_owner((td_u32)(uintptr_t)private_data, proc_name->name)) {
+                    osal_printk("ot_proc: entry %s owned by another user process, skip remove\n", proc_name->name);
+                    ret = TD_FAILURE;
+                    break;
+                }
             }
+            osal_remove_proc_entry(proc_name->name, NULL);
             break;
         case USER_PROC_GET_CMD:
             ret = ot_proc_ioctl_wait_cmd(para);

@@ -57,6 +57,12 @@ static td_void sample_svp_npu_usage(const td_char *prg_name)
     printf("Usage : %s <index>\n", prg_name);
     printf("index:\n");
     printf("\t 0) svp_acl_resnet50.\n");
+    printf("\t b) npu_tops_benchmark: resnet50 batch=1 (TOPS).\n");
+    printf("\t c) npu_tops_benchmark: resnet50 batch=8 (TOPS).\n");
+    printf("\t d) npu_tops_benchmark: yolov5 INT8 batch=1 (TOPS).\n");
+    printf("\t f) npu_tops_benchmark: resnet50 x16 threads stress (TOPS).\n");
+    printf("\t g) npu_tops_benchmark: yolov8 pure-conv INT8 batch=1 (TOPS).\n");
+    printf("\t h) npu_tops_benchmark: yolov5_cpu pure-conv INT8 batch=1 (TOPS).\n");
     printf("\t 1) svp_acl_resnet50_multi_thread.\n");
     printf("\t 2) svp_acl_resnet50_dynamic_batch_with_mem_cached.\n");
     printf("\t 3) svp_acl_lstm.\n");
@@ -74,6 +80,33 @@ static td_s32 sample_svp_npu_case_with_one_arg(td_char idx)
     switch (idx) {
         case '0':
             sample_svp_npu_acl_resnet50();
+            break;
+        case 'b':
+            /* resnet50.om 为 FP16 模型, MAC 数逐层提取自 om 层表 */
+            sample_svp_npu_acl_tops_benchmark(1, "./data/model/resnet50.om",
+                "./data/image/3_224_224_batch_1.bgr", 3855925248ULL, TD_FALSE);
+            break;
+        case 'c':
+            sample_svp_npu_acl_tops_benchmark(8, "./data/model/resnet50.om",
+                "./data/image/3_224_224_batch_8.bgr", 3855925248ULL, TD_FALSE);
+            break;
+        case 'g':
+            /* yolov8.om 为纯卷积 INT8 模型(无 RPN), NPU 执行时间≈纯卷积时间, 对标 10.4T INT8 */
+            sample_svp_npu_acl_tops_benchmark(1, "./data/model/yolov8.om",
+                "./data/image/dolls_video.h264", 8700000000ULL, TD_TRUE);
+            break;
+        case 'h':
+            /* yolov5_cpu.om 为 RPN 移到 CPU 的 INT8 模型, om 内基本纯卷积 */
+            sample_svp_npu_acl_tops_benchmark(1, "./data/model/yolov5_cpu.om",
+                "./data/image/dolls_video.h264", 8100000000ULL, TD_TRUE);
+            break;
+        case 'f':
+            sample_svp_npu_acl_tops_benchmark_mt(16); /* 16 is thread num */
+            break;
+        case 'd':
+            /* yolov5.om 为 INT8 模型(权重体积判定), 640x640 输入 MAC 数取公认解析值 */
+            sample_svp_npu_acl_tops_benchmark(1, "./data/model/yolov5.om",
+                "./data/image/dolls_video.h264", 8100000000ULL, TD_TRUE);
             break;
         case '1':
             sample_svp_npu_acl_resnet50_multi_thread();

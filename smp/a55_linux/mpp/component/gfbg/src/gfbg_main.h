@@ -30,6 +30,16 @@
 #define GFBG_4K_DEF_HEIGHT 2160
 #define GFBG_4K_DEF_STRIDE (GFBG_4K_DEF_WIDTH * 4)
 
+/* fb0(4K layer) 首个 open 应用 g_default_var: 桌面格式 1080p ARGB8888 双缓冲.
+ * 旧默认 4K RGB555 使开机竞态中先 open 的 Xorg 固化错误格式(拉伸+红绿阴影),
+ * 桌面格式必须不依赖 sample_gfbg 的 FBIOPUT 时序. 宏名保留 4K 前缀示层归属,
+ * 非 4K 尺寸; 层能力上限仍由 GFBG_4K_DEF_WIDTH/HEIGHT 表达, 勿混用 */
+#define GFBG_4K_DEF_FB_WIDTH 1920
+#define GFBG_4K_DEF_FB_HEIGHT 1080
+#define GFBG_4K_DEF_FB_VHEIGHT (GFBG_4K_DEF_FB_HEIGHT * 2) /* double buffer */
+#define GFBG_4K_DEF_FB_DEPTH 32
+#define GFBG_4K_DEF_FB_STRIDE (GFBG_4K_DEF_FB_WIDTH * 4)
+
 #define GFBG_HD_DEF_WIDTH 1920 /* unit: pixel */
 #define GFBG_HD_DEF_HEIGHT 1080 /* unit: pixel */
 #define GFBG_HD_DEF_STRIDE (GFBG_HD_DEF_WIDTH * 4) /* unit: byte */

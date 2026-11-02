@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/bin/bash
 # Copyright (c) 2025 HiSilicon (Shanghai) Technologies Co., Ltd.
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -15,33 +15,37 @@
 #         -r : rmmod all modules
 #         -i : insmod all modules
 #         -a : rmmod all moules and then insmod them
-# e.g: ./load_ss928v100 -i -sensor0 hy_s0603 -sensor1 hy_s0603 -sensor2 hy_s0603 -sensor3 hy_s0603
+# e.g: ./load_ss928v100 -i -sensor0 imx219 -sensor1 imx219 -sensor2 imx219 -sensor3 imx219
 
 ####### select sensor type for your test ########################
-####      hy_s0603            ####
+####      imx219 / ov5647 / hy_s0603 / sc4336   ####
 ####################Variables Definition##########################
 
-SNS_TYPE0=hy_s0603;               # sensor type
-SNS_TYPE1=hy_s0603;               # sensor type
-SNS_TYPE2=hy_s0603;               # sensor type
-SNS_TYPE3=hy_s0603;               # sensor type
+SNS_TYPE0=imx219;                 # sensor type
+SNS_TYPE1=imx219;                 # sensor type
+SNS_TYPE2=imx219;                 # sensor type
+SNS_TYPE3=imx219;                 # sensor type
 
 #DDR start:0x40000000, IPCM(2M); DSP(62M); MCU(192M); kernel start:0x50000000,  OS(512M); MMZ start:0x70000000
 os_mem_size=$(grep -o 'mem=[0-9]*[MG]' /proc/cmdline | sed 's/mem=\([0-9]*\)[MG]/\1/')
 if [[ ${os_mem_size} = 2048 ]]; then
 	mem_total=4096                # 4096M, total mem
+elif [[ ${os_mem_size} = 3072 ]]; then
+	mem_total=4096                # unified 4G env: mem=3072M, total 4G
 elif [[ ${os_mem_size} = 6144 ]]; then
 	mem_total=8192                # 8192M, total mem
 fi
 #mem_total=4096                # 4096M, total mem
 mem_start=0x40000000          # phy mem start
+mem_start_mb=$(( 16#40000000 / 1024 / 1024 ))  # 1024MB
 ipcm_mem_size=2               # 2M, ipcm mem
 dsp_mem_size=62               # 62M, dsp mem
 mcu_mem_size=192              # 192M, mcu mem
 #os_mem_size=2048               # 512M, os mem
 
-mmz_start=0xa0000000;         # mmz start addr
-mmz_size=1792M;               # 3328M, mmz size
+# mmz_start/mmz_size 不在此处定义: 由下方 calc_mmz_info() 依据 mem= 参数实际计算
+# (mem=2048M→0xD0000000/1792M, mem=3072M→0x110000000/768M, mem=6144M→0x1D0000000/1792M),
+# 原版脚本遗留的静态默认值(0xa0000000/1792M)从未生效, 已删除避免误导
 
 reserve_mem_size=0            # 0M, reserve mmz size
 ##################################################################
@@ -57,7 +61,8 @@ function insert_ko()
     # sys config
     insmod sys_config.ko sensors=sns0=$SNS_TYPE0,sns1=$SNS_TYPE1,sns2=$SNS_TYPE2,sns3=$SNS_TYPE3
     # driver load
-    insmod ot_osal.ko anony=1 mmz_allocator=ot mmz=anonymous,0,$mmz_start,$mmz_size$1 || report_error
+    # mem_process_isolation=0: dev mode, allow user-space mmap of kernel-allocated media buffers
+    insmod ot_osal.ko anony=1 mmz_allocator=ot mmz=anonymous,0,$mmz_start,$mmz_size$1 mem_process_isolation=0 || report_error
     insmod ot_irq.ko
     insmod ot_user_proc.ko
     insmod ot_base.ko
@@ -65,7 +70,9 @@ function insert_ko()
     insmod ot_tde.ko
     insmod ot_vo.ko
     insmod svp_npu/ot_svp_npu.ko
-    # gfbg: default fb0:argb1555,3840x2160,2buf;fb1:argb8888,1920x1080,2buf;fb2:clut4,3840x2160,1buf
+    # gfbg 驱动内建默认(GFBG_4K_DEF_FB_*): fb0:argb8888,1920x1080,2buf(桌面格式);
+    # fb1:argb8888,1920x1080,2buf;fb2:clut4,3840x2160,1buf
+    # vram0 沿用 32400KB(旧 4K 分配, 1080p32 双缓冲仅需 16200KB, 富余不动)
     insmod gfbg.ko video="gfbg:vram0_size:32400,vram1_size:16200,vram3_size:4052"
 
     insmod ot_hdmi.ko
@@ -82,8 +89,10 @@ function remove_ko()
     rmmod svp_npu/ot_svp_npu.ko
     rmmod ot_vo
     rmmod ot_tde
-    rmmod ot_sys
+    # ot_base must unload BEFORE ot_sys: vb_exit calls cmpi callbacks in ot_sys,
+    # unloading ot_sys first causes kernel panic (use-after-unload)
     rmmod ot_base
+    rmmod ot_sys
     rmmod ot_user_proc
     rmmod ot_irq
     rmmod ot_osal
@@ -97,29 +106,21 @@ load_usage()
     echo "    -i                       insert modules"
     echo "    -r                       remove modules"
     echo "    -a                       remove modules first, then insert modules"
-    echo "    -sensor0~3 sensor_name   config sensor type [default: hy_s0603]"
+    echo "    -sensor0~3 sensor_name   config sensor type [default: imx219]"
     echo "    -total mem_size          config total mem size [unit: M, default: 4096]"
     echo "    -osmem os_mem_size       config os mem size [unit: M, default: 512]"
     echo "    -h                       help information"
-    echo -e "Available sensors: hy_s0603"
-    echo -e "for example: $0 -i -sensor0 hy_s0603 -sensor1 hy_s0603 -sensor2 hy_s0603 -sensor3 hy_s0603 -total 4096 -osmem 512\n"
+    echo -e "Available sensors: imx219 / ov5647 / hy_s0603 / sc4336"
+    echo -e "for example: $0 -i -sensor0 imx219 -sensor1 imx219 -sensor2 imx219 -sensor3 imx219 -total 4096 -osmem 512\n"
 }
 
 function calc_mmz_info()
 {
-    mmz_start=`echo "$mem_start $os_mem_size $mcu_mem_size $dsp_mem_size $ipcm_mem_size" |
-    awk 'BEGIN { temp = 0; }
-    {
-            temp = $1/1024/1024 + $2 + $3 + $4 + $5;
-    }
-    END { printf("0x%x00000\n", temp); }'`
+    # bash arithmetic, not awk: some awk builds (mawk) parse "0x40000000" as 0
+    # and compute a wrong mmz start that conflicts with kernel memory
+    mmz_start=$(printf '0x%x\n' $(( (mem_start_mb + os_mem_size + mcu_mem_size + dsp_mem_size + ipcm_mem_size) * 1024 * 1024 )))
 
-    mmz_size=`echo "$mem_total $os_mem_size $mcu_mem_size $dsp_mem_size $ipcm_mem_size $reserve_mem_size" |
-    awk 'BEGIN { temp = 0; }
-    {
-            temp = $1 - $2 - $3 - $4 - $5 - $6;
-    }
-    END { printf("%dM\n", temp); }'`
+    mmz_size=$(( mem_total - os_mem_size - mcu_mem_size - dsp_mem_size - ipcm_mem_size - reserve_mem_size ))M
     echo "mmz_start: $mmz_start, mmz_size: $mmz_size"
 }
 

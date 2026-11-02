@@ -158,6 +158,7 @@ osal_proc_entry_t *osal_create_proc(const char *name, osal_proc_entry_t *parent)
 void osal_remove_proc(const char *name, osal_proc_entry_t *parent)
 {
     struct osal_proc_dir_entry *sproc = NULL;
+    struct osal_proc_dir_entry *found = NULL;
     void *parent_proc_entry = NULL;
 
     if (name == NULL) {
@@ -173,14 +174,18 @@ void osal_remove_proc(const char *name, osal_proc_entry_t *parent)
         return;
     }
 
+    /* 名字不在链表时 sproc 会停在由 g_list 链表头推出的垃圾指针上,
+     * 直接 kfree 会内核 Oops(板级实证: 删除未注册条目 -> panic in kfree),
+     * 因此只在确认命中时释放 */
     osal_list_for_each_entry(sproc, &g_list, node) {
         if (osal_strncmp(sproc->name, name, sizeof(sproc->name)) == 0) {
-            osal_list_del(&(sproc->node));
+            found = sproc;
+            osal_list_del(&(found->node));
             break;
         }
     }
-    if (sproc != NULL) {
-        kfree(sproc);
+    if (found != NULL) {
+        kfree(found);
     }
 }
 

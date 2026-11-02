@@ -19,6 +19,22 @@
 #include "securec.h"
 #include "ot_osal_user.h"
 #include "sdk_module_init.h"
+#include <dlfcn.h>
+
+/* 各模块 init/exit 内部的空行来自库内 printf("\n") 被 gcc 优化成的 puts(""),
+ * glibc puts 为弱符号, 此处覆盖: 空串直接吞掉, 其余转发 glibc 原实现,
+ * 正常输出(via puts/printf)不受影响 */
+int puts(const char *s)
+{
+    static int (*real_puts)(const char *);
+    if (real_puts == TD_NULL) {
+        real_puts = (int (*)(const char *))dlsym(RTLD_NEXT, "puts");
+    }
+    if (s != TD_NULL && *s == '\0') {
+        return 0;
+    }
+    return real_puts(s);
+}
 
 #ifdef __cplusplus
 #if __cplusplus
@@ -455,7 +471,9 @@ td_void SDK_init(void)
 
     ret = SENSOR_I2C_init();
     if (ret != 0) {
-        printf("sensor i2c init error.\n");
+        /* /dev/hi_i2c_drv-N 由闭源 extdrv 提供, 样例环境默认不加载,
+         * SENSOR_I2C_init 必然失败; i2c 实际走 sensor 库内部通道, 无碍出图 */
+        /* printf("sensor i2c init error.\n"); */
     }
 
     printf("SDK init ok...\n");

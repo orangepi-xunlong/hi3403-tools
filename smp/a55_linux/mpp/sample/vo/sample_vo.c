@@ -27,6 +27,7 @@
 #include <sys/ioctl.h>
 #include "sample_comm.h"
 #include "sdk_module_init.h"
+#include "loadbmp.h"
 
 #define SAMPLE_VO_VB_NUM 8
 #define SAMPLE_VO_DEV_FRAME_RATE 60
@@ -345,6 +346,65 @@ static mipi_tx_cmd_info g_cmd_info_1200x1920[CMD_COUNT_1200X1920] = {
     {{0, 0, 0, 0x23, 0x0029, NULL}, USLEEP_60000},
 };
 
+/* VO: USER 1024x600_60, TX: USER 1024x600 */
+static const sample_vo_mipi_tx_cfg g_vo_tx_cfg_1024x600_user = {
+    .vo_config = {
+        .vo_dev = SAMPLE_VO_DEV_UHD,
+        .vo_intf_type = OT_VO_INTF_MIPI,
+        .intf_sync = OT_VO_OUT_USER,
+        .bg_color = COLOR_RGB_BLUE,
+        .pix_format = OT_PIXEL_FORMAT_YVU_SEMIPLANAR_420,
+        .disp_rect = {0, 0, 1024, 600},
+        .image_size = {1024, 600},
+        .vo_part_mode = OT_VO_PARTITION_MODE_SINGLE,
+        .dis_buf_len = 3,
+        .dst_dynamic_range = OT_DYNAMIC_RANGE_SDR8,
+        .vo_mode = VO_MODE_1MUX,
+        .compress_mode = OT_COMPRESS_MODE_NONE,
+        .sync_info = {0, 1, 0, 600, 23, 12, 1024, 170, 160, 1, 1, 1, 0, 10, 1, 0, 0, 0},
+        .user_sync = {
+            .user_sync_attr = {
+                .clk_src = OT_VO_CLK_SRC_PLL,
+                .vo_pll = {
+                    .fb_div = 57,
+                    .frac = 0,
+                    .ref_div = 1,
+                    .post_div1 = 6,
+                    .post_div2 = 5,
+                },
+            },
+            .pre_div = 1,
+            .dev_div = 1,
+            .clk_reverse_en = TD_FALSE,
+        },
+        .dev_frame_rate = SAMPLE_VO_DEV_FRAME_RATE,
+    },
+    .tx_config = {
+        .intf_sync = OT_MIPI_TX_OUT_USER,
+        .cmd_count = 0,
+        .cmd_info = TD_NULL,
+        .combo_dev_cfg = {
+            .devno = 0,
+            .lane_id = {0, 1, 2, 3},
+            .out_mode = OUT_MODE_DSI_VIDEO,
+            .out_format = OUT_FORMAT_RGB_24BIT,
+            .video_mode = BURST_MODE,
+            .sync_info = {
+                .hsa_pixels = 10,
+                .hbp_pixels = 160,
+                .hact_pixels = 1024,
+                .hfp_pixels = 160,
+                .vsa_lines = 1,
+                .vbp_lines = 23,
+                .vact_lines = 600,
+                .vfp_lines = 12,
+            },
+            .phy_data_rate = 891,
+            .pixel_clk = 51207,
+        },
+    },
+};
+
 /* VO: USER 1200x1920_60, TX: USER 1200x1920 */
 static const sample_vo_mipi_tx_cfg g_vo_tx_cfg_1200x1920_user = {
     .vo_config = {
@@ -573,56 +633,117 @@ static td_void sample_vo_do_stop(sample_vi_cfg *vi_cfg, const sample_vo_mipi_tx_
 
 static td_s32 sample_vo_mipi_tx(const sample_vo_mipi_tx_cfg *vo_tx_cfg)
 {
-    /* vi */
     td_s32 ret;
-    sample_vi_cfg vi_cfg;
+    td_u8 *bmp_rgb = TD_NULL;
+    td_s32 bmp_w = 0, bmp_h = 0;
 
-    /* vo */
-    const sample_vo_cfg *vo_config = &vo_tx_cfg->vo_config;
-
+    /* init MPP sys */
     ret = sample_vo_set_sys_cfg(OT_VI_ONLINE_VPSS_OFFLINE, OT_VI_VIDEO_MODE_NORM);
     if (ret != TD_SUCCESS) {
         sample_print("start sys failed with 0x%x!\n", ret);
         return ret;
     }
 
-    sample_comm_vi_get_default_vi_cfg(SENSOR0_TYPE, &vi_cfg);
-
-    ret = sample_comm_vi_start_vi(&vi_cfg);
-    if (ret != TD_SUCCESS) {
-        sample_print("start vi failed with 0x%x!\n", ret);
-        sample_comm_sys_exit();
-        return ret;
-    }
-
-    /* step2: start vo and mipi tx */
+    /* start vo and mipi tx */
     ret = start_vo_mipi_tx(vo_tx_cfg);
     if (ret != TD_SUCCESS) {
-        sample_print("start mipi tx 1080p failed with 0x%x!\n", ret);
-        sample_comm_vi_stop_vi(&vi_cfg);
+        sample_print("start vo+mipi failed with 0x%x!\n", ret);
         sample_comm_sys_exit();
         return ret;
     }
 
-    /* step3: bind vi and vo */
-    ret = sample_comm_vi_bind_vo(0, 0, vo_config->vo_dev, 0);
-    if (ret != TD_SUCCESS) {
-        sample_print("bind vi and vo failed with 0x%x!\n", ret);
-        sample_vo_do_stop(&vi_cfg, vo_tx_cfg);
-        return ret;
+    /* load BMP from file */
+    {
+        FILE *fp = fopen("/root/screen.bmp", "rb");
+        if (fp) {
+            td_u8 header[54];
+            if (fread(header, 1, 54, fp) == 54 && header[0] == 'B' && header[1] == 'M') {
+                bmp_w = *(td_s32 *)(header + 18);
+                bmp_h = *(td_s32 *)(header + 22);
+                if (bmp_h < 0) bmp_h = -bmp_h;
+                td_u32 data_off = *(td_u32 *)(header + 10);
+                td_u16 bpp = *(td_u16 *)(header + 28);
+                sample_print("BMP: %dx%d bpp=%d\n", bmp_w, bmp_h, bpp);
+
+                td_u32 row_size = ((bmp_w * 3 + 3) / 4) * 4;
+                bmp_rgb = (td_u8 *)malloc(bmp_w * bmp_h * 3);
+                if (bmp_rgb && bpp == 24) {
+                    td_u32 x, y;
+                    for (y = 0; y < (td_u32)bmp_h; y++) {
+                        td_u8 row[4096]; /* max 1365*3=4095 */
+                        fseek(fp, data_off + y * row_size, SEEK_SET);
+                        fread(row, 1, row_size, fp);
+                        td_u32 dst_y = (td_u32)(bmp_h - 1 - y);
+                        for (x = 0; x < (td_u32)bmp_w; x++) {
+                            td_u8 *dst = &bmp_rgb[(dst_y * bmp_w + x) * 3];
+                            dst[0] = row[x * 3 + 2]; /* B */
+                            dst[1] = row[x * 3 + 1]; /* G */
+                            dst[2] = row[x * 3 + 0]; /* R */
+                        }
+                    }
+                    sample_print("BMP loaded OK\n");
+                } else if (bmp_rgb) {
+                    free(bmp_rgb); bmp_rgb = TD_NULL;
+                }
+            }
+            fclose(fp);
+        }
     }
 
-    /* step4: do pause. */
+    /* draw to screen frame */
+    {
+        ot_vo_layer layer = 0;
+        ot_video_frame_info frame_info;
+        ret = ss_mpi_vo_get_screen_frame(layer, &frame_info, 2000);
+        if (ret == TD_SUCCESS) {
+            td_u32 h = frame_info.video_frame.height;
+            td_u32 w = frame_info.video_frame.width;
+            td_u32 y_stride = frame_info.video_frame.stride[0];
+            td_u32 uv_stride = frame_info.video_frame.stride[1];
+            td_u8 *y_plane  = ss_mpi_sys_mmap(frame_info.video_frame.phys_addr[0], y_stride * h);
+            td_u8 *uv_plane = ss_mpi_sys_mmap(frame_info.video_frame.phys_addr[1], uv_stride * h / 2);
+
+            if (y_plane && uv_plane && w > 0 && h > 0) {
+                td_u32 x, y;
+                for (y = 0; y < h; y++) {
+                    for (x = 0; x < w; x++) {
+                        td_u8 yy, uu = 128, vv = 128;
+                        if (bmp_rgb && y < (td_u32)bmp_h && x < (td_u32)bmp_w) {
+                            td_u8 *rgb = &bmp_rgb[(y * bmp_w + x) * 3];
+                            td_u8 r = rgb[0], g = rgb[1], b = rgb[2];
+                            yy = (td_u8)(((66 * r + 129 * g + 25 * b + 128) >> 8) + 16);
+                            uu = (td_u8)(((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128);
+                            vv = (td_u8)(((112 * r - 94 * g - 18 * b + 128) >> 8) + 128);
+                        } else {
+                            /* color bars fallback */
+                            if (x < w / 3)           { yy = 76;  uu = 85;  vv = 255; }
+                            else if (x < w * 2 / 3)  { yy = 150; uu = 44;  vv = 21;  }
+                            else                     { yy = 29;  uu = 255; vv = 107; }
+                        }
+                        y_plane[y * y_stride + x] = yy;
+                        if ((y & 1) == 0 && (x & 1) == 0) {
+                            td_u32 uv_off = (y / 2) * uv_stride + (x / 2) * 2;
+                            uv_plane[uv_off + 0] = vv; /* YVU: V first */
+                            uv_plane[uv_off + 1] = uu;
+                        }
+                    }
+                }
+                ss_mpi_sys_munmap(y_plane, y_stride * h);
+                ss_mpi_sys_munmap(uv_plane, uv_stride * h / 2);
+                ss_mpi_vo_send_frame(layer, 0, &frame_info, 1000);
+                sample_print("%s displayed\n", bmp_rgb ? "BMP" : "color bars");
+            } else {
+                ss_mpi_vo_release_screen_frame(layer, &frame_info);
+            }
+        }
+    }
+
+    if (bmp_rgb) free(bmp_rgb);
+
     sample_vo_pause();
-
-    /* step5: exit */
-    ret = sample_comm_vi_un_bind_vo(0, 0, vo_config->vo_dev, 0);
-    if (ret != TD_SUCCESS) {
-        sample_print("vi unbind vo failed with 0x%x!\n", ret);
-    }
-
-    sample_vo_do_stop(&vi_cfg, vo_tx_cfg);
-    return ret;
+    sample_comm_vo_stop_vo(&vo_tx_cfg->vo_config);
+    sample_comm_sys_exit();
+    return TD_SUCCESS;
 }
 
 static td_s32 sample_vo_mipi_tx_1200x1920_user(td_void)
@@ -635,12 +756,16 @@ static void sample_vo_usage(const char *name)
     printf("usage : %s <index>\n", name);
     printf("index:\n");
     printf("\t0: vo dhd0 mipi_tx USER    1200x1920@60 output.\n");
+    printf("\t1: vo dhd0 mipi_tx USER    1024x600@60 output.\n");
 }
 
 static td_s32 sample_vo_execute_case(td_s32 index)
 {
     if (index == 0) {
         return sample_vo_mipi_tx_1200x1920_user();
+    }
+    if (index == 1) {
+        return sample_vo_mipi_tx(&g_vo_tx_cfg_1024x600_user);
     }
 
     sample_print("the index %d is invalid!\n", index);

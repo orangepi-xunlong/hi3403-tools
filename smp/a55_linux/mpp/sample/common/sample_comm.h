@@ -232,6 +232,8 @@ typedef enum {
 typedef enum {
     HY_S0603_MIPI_8M_30FPS_12BIT,
     HY_S0603_MIPI_8M_30FPS_10BIT_WDR2TO1,
+    SONY_IMX219_MIPI_4M_30FPS_12BIT,
+    SMARTSENS_SC4336_MIPI_4M_30FPS_10BIT,
     SNS_TYPE_BUTT,
 } sample_sns_type;
 
@@ -727,6 +729,7 @@ td_s32 sample_comm_vo_un_bind_vi(ot_vo_layer vo_layer, ot_vo_chn vo_chn);
 td_s32 sample_comm_vo_bt1120_start(ot_vo_dev vo_dev, ot_vo_pub_attr *pub_attr);
 td_s32 sample_comm_vo_hdmi_start(ot_vo_intf_sync intf_sync);
 td_s32 sample_comm_vo_hdmi_stop(td_void);
+ot_vo_intf_sync sample_comm_vo_adapt_sync_to_sink(ot_vo_intf_sync intf_sync);
 td_s32 sample_comm_start_mipi_tx(const sample_mipi_tx_config *tx_config);
 td_void sample_comm_stop_mipi_tx(ot_vo_intf_type intf_type);
 td_s32 sample_comm_vo_get_def_config(sample_vo_cfg *vo_config);

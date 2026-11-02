@@ -8,12 +8,12 @@ endif
 ####    HY_S0603_MIPI_8M_30FPS_12BIT               #################
 ####    HY_S0603_MIPI_8M_30FPS_10BIT_WDR2TO1     #################
 
-## change sensor type here. default: hy_s0603
+## change sensor type here. default: imx219 (board CAM0/RX0 i2c3; keep in sync with sys_config/load_hi3403 default)
 
-SENSOR0_TYPE ?= HY_S0603_MIPI_8M_30FPS_12BIT
-SENSOR1_TYPE ?= HY_S0603_MIPI_8M_30FPS_12BIT
-SENSOR2_TYPE ?= HY_S0603_MIPI_8M_30FPS_12BIT
-SENSOR3_TYPE ?= HY_S0603_MIPI_8M_30FPS_12BIT
+SENSOR0_TYPE ?= SONY_IMX219_MIPI_4M_30FPS_12BIT
+SENSOR1_TYPE ?= SONY_IMX219_MIPI_4M_30FPS_12BIT
+SENSOR2_TYPE ?= SONY_IMX219_MIPI_4M_30FPS_12BIT
+SENSOR3_TYPE ?= SONY_IMX219_MIPI_4M_30FPS_12BIT
 
 MPI_LIBS := $(REL_LIB)/libss_mpi.a
 
@@ -32,7 +32,10 @@ MPI_LIBS += $(REL_LIB)/libss_calcflicker.a
 MPI_LIBS += $(REL_LIB)/libss_ir_auto.a
 MPI_LIBS += $(REL_LIB)/libss_acs.a
 MPI_LIBS += $(REL_LIB)/libss_acs.a
+# sample_comm_isp.c references both sensor objs unconditionally
 MPI_LIBS += $(REL_LIB)/libsns_hy_s0603.a
+MPI_LIBS += $(REL_LIB)/libsns_imx219.a
+MPI_LIBS += $(REL_LIB)/libsns_sc4336.a
 
 endif
 
@@ -139,6 +142,7 @@ COMM_SRC += $(wildcard $(COMMON_DIR)/sample_comm_vi.c)
 COMM_SRC += $(wildcard $(COMMON_DIR)/sample_comm_vo.c)
 COMM_SRC += $(wildcard $(COMMON_DIR)/sample_comm_mipi_tx.c)
 COMM_SRC += $(wildcard $(COMMON_DIR)/sample_comm_vpss.c)
+COMM_SRC += $(wildcard $(COMMON_DIR)/vio_bridge.c)
 COMM_SRC += $(wildcard $(COMMON_DIR)/loadbmp.c)
 COMM_SRC += $(wildcard $(COMMON_DIR)/sample_comm_vdec.c)
 ifeq ($(CONFIG_OT_AUDIO_SUPPORT), y)

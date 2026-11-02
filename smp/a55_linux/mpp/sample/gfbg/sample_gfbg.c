@@ -36,11 +36,16 @@
 
 #include "securec.h"
 #include "loadbmp.h"
+#include <sys/ioctl.h>
 
 #include "gfbg.h"
+#include "ot_mipi_tx.h"
+
+#define MIPI_TX_DEV "/dev/ot_mipi_tx"
 #include "ot_common_tde.h"
 #include "ss_mpi_tde.h"
 #include "sample_comm.h"
+#include "vio_bridge.h"
 #include "sdk_module_init.h"
 
 #define FILE_LENGTH_MAX 12
@@ -319,10 +324,17 @@ static td_s32 sample_init_var(pthread_gfbg_sample_info *info)
             var.yres = 48; /* 48 for alg data */
             break;
         default:
-            var.xres_virtual = WIDTH_1080P;
-            var.yres_virtual = HEIGHT_1080P * 2; /* 2 for 2buf */
-            var.xres = WIDTH_1080P;
-            var.yres = HEIGHT_1080P;
+            if (g_vo_intf_type == OT_VO_INTF_MIPI) {
+                var.xres_virtual = 1024;
+                var.yres_virtual = 600 * 2;
+                var.xres = 1024;
+                var.yres = 600;
+            } else {
+                var.xres_virtual = WIDTH_1080P;
+                var.yres_virtual = HEIGHT_1080P * 2;
+                var.xres = WIDTH_1080P;
+                var.yres = HEIGHT_1080P;
+            }
     }
     var.activate       = FB_ACTIVATE_NOW;
 
@@ -895,10 +907,17 @@ static td_s32 sample_init_var_ex(pthread_gfbg_sample_info *info)
             break;
     }
 
-    var.xres_virtual = WIDTH_1080P;
-    var.yres_virtual = HEIGHT_1080P;
-    var.xres = WIDTH_1080P;
-    var.yres = HEIGHT_1080P;
+    if (g_vo_intf_type == OT_VO_INTF_MIPI) {
+        var.xres_virtual = 1024;
+        var.yres_virtual = 600;
+        var.xres = 1024;
+        var.yres = 600;
+    } else {
+        var.xres_virtual = WIDTH_1080P;
+        var.yres_virtual = HEIGHT_1080P;
+        var.xres = WIDTH_1080P;
+        var.yres = HEIGHT_1080P;
+    }
     var.activate = FB_ACTIVATE_NOW;
 
     /* step 5. set the variable screen information */
@@ -1498,12 +1517,26 @@ static td_void *sample_gfbg_g3_clut(void *data)
 }
 
 
+static td_void sample_gfbg_alarm_exit(td_s32 signo)
+{
+    /* 清理卡死的最后防线: 收到 TERM 后 5s 内没退完, 直接退出,
+     * 不拖 systemd 关机(关机快速退出需求由这里保底, 平时走完整清理) */
+    (td_void)signo;
+    _exit(0);
+}
+
 static td_void sample_gfbg_handle_sig(td_s32 signo)
 {
     static int sig_handled = 0;
     if (!sig_handled && (signo == SIGINT || signo == SIGTERM)) {
         sig_handled = 1;
         g_sample_gfbg_exit = 1;
+        /* 开机填屏进程收到 TERM: 必须走完整清理(vo stop + sys_exit), 把 VB
+         * 模块注册和 VO 内核态干净释放; 残留会让后续媒体进程报 vb register
+         * module failed / VO NOT_READY。pause() 收到信号即醒, 主线程继续走
+         * standard_mode 的清理路径; alarm(5) 保底防清理卡死拖慢关机 */
+        (td_void)signal(SIGALRM, sample_gfbg_alarm_exit);
+        (td_void)alarm(5); /* 5s */
     }
 }
 
@@ -1532,6 +1565,7 @@ static td_void sample_gfbg_usage1(td_char *s_prg_nm)
     printf("\n/****************intf******************/\n");
     printf("\t 0) VO HDMI output, default.\n");
     printf("\t 1) VO BT1120 output.\n");
+    printf("\t 2) VO MIPI DSI output (1024x600).\n");
 
     return;
 }
@@ -1548,8 +1582,69 @@ static td_s32 sample_gfbg_start_vo(vo_device_info *vo_dev_info)
     td_s32 ret;
     sample_vo_cfg vo_config = {0};
 
+    /* 先清掉内核侧残留的 dev 使能态(vo_close 是空操作, 上个 gfbg 进程退出后
+     * dev 仍使能, 直接 set_pub_attr 报 0xa00f8018), 让本进程可重复拉起:
+     * 开机首启时 dev 未使能, disable 报错忽略即可 */
+    (td_void)ss_mpi_vo_disable(vo_dev);
+
     /* step 1(start vo):  start vo device. */
     pub_attr.intf_type = gfbg_vo_intf_type;
+    if (gfbg_vo_intf_type == OT_VO_INTF_MIPI) {
+        /* reuse sample_vo's VO setup path (handles video layer + chn correctly) */
+        sample_vo_cfg vo_cfg = {0};
+        vo_cfg.vo_dev = vo_dev;
+        vo_cfg.vo_intf_type = OT_VO_INTF_MIPI;
+        vo_cfg.intf_sync = OT_VO_OUT_USER;
+        vo_cfg.bg_color = 0x0000FF;
+        vo_cfg.pix_format = OT_PIXEL_FORMAT_YVU_SEMIPLANAR_420;
+        vo_cfg.disp_rect.width = 1024; vo_cfg.disp_rect.height = 600;
+        vo_cfg.image_size.width = 1024; vo_cfg.image_size.height = 600;
+        vo_cfg.vo_part_mode = OT_VO_PARTITION_MODE_SINGLE;
+        vo_cfg.dis_buf_len = 3;
+        vo_cfg.dst_dynamic_range = OT_DYNAMIC_RANGE_SDR8;
+        vo_cfg.vo_mode = VO_MODE_1MUX;
+        vo_cfg.compress_mode = OT_COMPRESS_MODE_NONE;
+        /* sync_info */
+        vo_cfg.sync_info.syncm = 0; vo_cfg.sync_info.iop = 1; vo_cfg.sync_info.intfb = 0;
+        vo_cfg.sync_info.vact = 600; vo_cfg.sync_info.vbb = 23; vo_cfg.sync_info.vfb = 12;
+        vo_cfg.sync_info.hact = 1024; vo_cfg.sync_info.hbb = 170; vo_cfg.sync_info.hfb = 160;
+        vo_cfg.sync_info.hmid = 1; vo_cfg.sync_info.bvact = 1; vo_cfg.sync_info.bvbb = 1;
+        vo_cfg.sync_info.hpw = 10; vo_cfg.sync_info.vpw = 1;
+        vo_cfg.sync_info.idv = 0; vo_cfg.sync_info.ihs = 0; vo_cfg.sync_info.ivs = 0;
+        vo_cfg.user_sync.user_sync_attr.clk_src = OT_VO_CLK_SRC_PLL;
+        vo_cfg.user_sync.user_sync_attr.vo_pll.fb_div = 57;
+        vo_cfg.user_sync.user_sync_attr.vo_pll.frac = 0;
+        vo_cfg.user_sync.user_sync_attr.vo_pll.ref_div = 1;
+        vo_cfg.user_sync.user_sync_attr.vo_pll.post_div1 = 6;
+        vo_cfg.user_sync.user_sync_attr.vo_pll.post_div2 = 5;
+        vo_cfg.user_sync.pre_div = 1; vo_cfg.user_sync.dev_div = 1;
+        vo_cfg.user_sync.clk_reverse_en = TD_FALSE;
+        vo_cfg.dev_frame_rate = 60;
+
+        ret = sample_comm_vo_start_vo(&vo_cfg);
+        sample_print("MIPI: start_vo ret=%#x\n", ret);
+
+        /* MIPI TX setup */
+        int mipi_fd = open(MIPI_TX_DEV, O_RDWR);
+        if (mipi_fd >= 0) {
+            ioctl(mipi_fd, OT_MIPI_TX_DISABLE, NULL);
+            combo_dev_cfg_t mipi_cfg = {
+                .devno = 0, .lane_id = {0,1,2,3},
+                .out_mode = OUT_MODE_DSI_VIDEO, .video_mode = BURST_MODE, .out_format = OUT_FORMAT_RGB_24BIT,
+                .sync_info = {10,160,1024,160, 1,23,600,12},
+                .phy_data_rate = 891, .pixel_clk = 51207
+            };
+            ioctl(mipi_fd, OT_MIPI_TX_SET_DEV_CFG, &mipi_cfg);
+            ioctl(mipi_fd, OT_MIPI_TX_ENABLE, NULL);
+            close(mipi_fd);
+        }
+
+        /* bind G3 */
+        ss_mpi_vo_unbind_layer(OT_VO_LAYER_G3, vo_dev);
+        ret = ss_mpi_vo_bind_layer(OT_VO_LAYER_G3, vo_dev);
+        sample_print("MIPI: bind G3 ret=%#x\n", ret);
+        return TD_SUCCESS;
+    }
     pub_attr.intf_sync = OT_VO_OUT_1080P60;
     //pub_attr.bg_color = COLOR_RGB_BLUE;
     pub_attr.bg_color = COLOR_RGB_WHITE;
@@ -1610,6 +1705,18 @@ static td_void sample_gfbg_stop_vo(vo_device_info *vo_dev_info)
 #endif
 }
 
+/* 内嵌相机桥接(GFBG_CAMERA=1): VB 模块注册是全局单持有者, 独立的桥接进程
+ * 无法与 gfbg 并存, 因此桥接(vi->vpss->/dev/video9)在同一进程内运行, 桌面
+ * 与摄像头预览并存。失败只打日志, 不影响桌面显示 */
+static pthread_t g_camera_pid;
+
+static td_void *sample_gfbg_camera_thread(td_void *p)
+{
+    (td_void)p;
+    (td_void)sample_vio_bridge_start();
+    return TD_NULL;
+}
+
 static td_s32 sample_gfbg_standard_mode(vo_device_info *vo_dev_info)
 {
     td_s32 ret;
@@ -1617,13 +1724,24 @@ static td_s32 sample_gfbg_standard_mode(vo_device_info *vo_dev_info)
     pthread_gfbg_sample_info info1;
     ot_vo_dev vo_dev = vo_dev_info->vo_dev;
     ot_vb_cfg vb_conf;
+    td_bool camera_en;
 
     /* step  1: init variable */
     if (memset_s(&vb_conf, sizeof(ot_vb_cfg), 0, sizeof(ot_vb_cfg)) != EOK) {
         sample_print("%s:%d:memset_s failed\n", __FUNCTION__, __LINE__);
         return TD_FAILURE;
     }
-    /* step 2: mpp system init. */
+    camera_en = (getenv("GFBG_CAMERA") != TD_NULL) ? TD_TRUE : TD_FALSE;
+    if (camera_en == TD_TRUE) {
+        ot_size cam_size;
+        sample_comm_vi_get_size_by_sns_type(SENSOR0_TYPE, &cam_size);
+        sample_vio_bridge_get_vb_config(&cam_size, &vb_conf);
+    }
+    /* step 2: mpp system init.
+     * 必须 sys_init: 实测(VIII 板级证据)任何媒体进程干净退出后, gfbg 若不跑
+     * 完整 sys/vb 周期, 其 VO set_pub_attr 会报 0xa00f8018(NOT_READY) 永久
+     * 起不来; sys_init 是唯一实证可靠的恢复路径。代价是 gfbg 常驻期间持有
+     * VB 注册权, 媒体测试仍需先退 gfbg(media-test 负责) */
     ret = sample_comm_sys_init(&vb_conf);
     if (ret != TD_SUCCESS) {
         sample_print("system init failed with %d!\n", ret);
@@ -1658,9 +1776,16 @@ static td_s32 sample_gfbg_standard_mode(vo_device_info *vo_dev_info)
         sample_print("start gfbg thread1 failed!\n");
         goto sample_gfbg_standard_mode_1;
     }
+    /* 内嵌相机桥接(GFBG_CAMERA=1): 后台线程启动, 不阻塞填屏/桌面流程 */
+    if (camera_en == TD_TRUE) {
+        if (pthread_create(&g_camera_pid, TD_NULL, sample_gfbg_camera_thread, TD_NULL) != 0) {
+            sample_print("start camera bridge thread failed!\n");
+        }
+    }
     pause();
     //sample_gfbg_to_exit();
 sample_gfbg_standard_mode_1:
+    sample_vio_bridge_stop(); /* no-op when the bridge was never started */
     sample_gfbg_stop_vo(vo_dev_info);
 sample_gfbg_standard_mode_0:
     sample_comm_sys_exit();
@@ -2442,6 +2567,7 @@ void sample_vo_sel_usage(td_void)
     printf("\n/****************intf******************/\n");
     printf("\t 0) VO HDMI output, default.\n");
     printf("\t 1) VO BT1120 output.\n");
+    printf("\t 2) VO MIPI DSI output (1024x600).\n");
     return;
 }
 #endif
@@ -2462,9 +2588,12 @@ int app_main(int argc, char *argv[])
     if ((argc > 2) && *argv[2] == '1') { /* 2 for alg */
         vo_dev_info.vo_dev = SAMPLE_VO_DEV_DHD1;
     }
-    /* '0': OT_VO_INTF_HDMI, else: OT_VO_INTF_BT1120 */
+    /* '0': OT_VO_INTF_HDMI, '1': OT_VO_INTF_BT1120, '2': OT_VO_INTF_MIPI */
     if ((argc > 2) && *argv[3] == '1') { /* 2 3 for alg */
         vo_dev_info.vo_intf_type = OT_VO_INTF_BT1120;
+    }
+    if ((argc > 2) && *argv[3] == '2') { /* 2 3 for alg */
+        vo_dev_info.vo_intf_type = OT_VO_INTF_MIPI;
     }
 
     ret = sample_choose_the_case(argv, &vo_dev_info);
@@ -2491,7 +2620,7 @@ int main(int argc, char *argv[])
         sample_gfbg_usage1(argv[0]);
         return TD_FAILURE;
     }
-    if (*argv[3] != '0' && *argv[3] != '1') { /* 3 for alg */
+    if (*argv[3] != '0' && *argv[3] != '1' && *argv[3] != '2') { /* 3 for alg */
         printf("index invalid! please try again.\n");
         sample_gfbg_usage1(argv[0]);
         return TD_FAILURE;
@@ -2506,9 +2635,12 @@ int main(int argc, char *argv[])
     if ((argc > 2) && *argv[2] == '1') { /* 2 for alg */
         vo_dev_info.vo_dev = SAMPLE_VO_DEV_DHD1;
     }
-    /* '0': OT_VO_INTF_HDMI, else: OT_VO_INTF_BT1120 */
+    /* '0': OT_VO_INTF_HDMI, '1': OT_VO_INTF_BT1120, '2': OT_VO_INTF_MIPI */
     if ((argc > 2) && *argv[3] == '1') { /* 2 3 for alg */
         vo_dev_info.vo_intf_type = OT_VO_INTF_BT1120;
+    }
+    if ((argc > 2) && *argv[3] == '2') { /* 2 3 for alg */
+        vo_dev_info.vo_intf_type = OT_VO_INTF_MIPI;
     }
 
     ret = sample_choose_the_case(argv, &vo_dev_info);

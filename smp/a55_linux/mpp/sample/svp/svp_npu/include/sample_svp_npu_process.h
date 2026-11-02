@@ -21,6 +21,9 @@
 
 /* function : show the sample of acl resnet50 */
 td_void sample_svp_npu_acl_resnet50(td_void);
+td_void sample_svp_npu_acl_tops_benchmark(td_u32 batch, const td_char *model_path,
+    const td_char *src_file, td_u64 macs_per_sample, td_bool is_yolo);
+td_void sample_svp_npu_acl_tops_benchmark_mt(td_u32 threads);
 
 /* function : show the sample of acl resnet50_multithread */
 td_void sample_svp_npu_acl_resnet50_multi_thread(td_void);

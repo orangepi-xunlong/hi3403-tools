@@ -48,6 +48,7 @@ td_void sample_common_svp_npu_output_classification_result(const sample_svp_npu_
 
 td_void sample_common_svp_npu_dump_task_data(const sample_svp_npu_task_info *task);
 
+td_s32 sample_common_svp_npu_get_real_input_num(td_u32 model_idx, td_u32 *real_input_num);
 td_s32 sample_common_svp_npu_set_threshold(sample_svp_npu_threshold threshold[], td_u32 threshold_num,
     const sample_svp_npu_task_info *task);
 

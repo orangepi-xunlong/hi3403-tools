@@ -24,6 +24,11 @@ CFLAGS += -I$(CURDIR)/include/$(CHIP)/
 
 CFLAGS += -DCFG_RAM_BASE_ADDR=$(RAM_BASE)
 
+# 1: Samsung K4UBE3D4AB 8GB table (see boot/ss928v100/main.c); boards
+# pass it down from external/config/boards/orangepiaifly.conf
+DDR_SAMSUNG_8G ?= 0
+CFLAGS += -DDDR_SAMSUNG_8G=$(DDR_SAMSUNG_8G)
+
 CFLAGS += -march=armv8-a
 
 CFLAGS += -c

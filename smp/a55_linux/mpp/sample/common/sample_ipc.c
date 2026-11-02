@@ -70,6 +70,8 @@ static void *server_msg_handler(void *param)
 /* sample IPC server, use system V message queue */
 td_s32 sample_ipc_server_init(sample_ipc_msg_proc msg_proc_func)
 {
+    td_s32 stale_id;
+
     if (msg_proc_func == TD_NULL) {
         sample_print("msg_proc_func is NULL!\n");
         return TD_FAILURE;
@@ -77,8 +79,16 @@ td_s32 sample_ipc_server_init(sample_ipc_msg_proc msg_proc_func)
 
     g_server_msg_id = msgget((key_t)SAMPLE_MSG_KEY, IPC_CREAT | IPC_EXCL | SAMPLE_MSG_MODE);
     if (g_server_msg_id == -1) {
-        sample_print("msgget failed!\n");
-        return TD_FAILURE;
+        /* a stale queue may be left by an abnormal exit(kill -9/segfault); remove it and retry once */
+        stale_id = msgget((key_t)SAMPLE_MSG_KEY, SAMPLE_MSG_MODE);
+        if (stale_id != -1) {
+            (td_void)msgctl(stale_id, IPC_RMID, NULL);
+        }
+        g_server_msg_id = msgget((key_t)SAMPLE_MSG_KEY, IPC_CREAT | IPC_EXCL | SAMPLE_MSG_MODE);
+        if (g_server_msg_id == -1) {
+            sample_print("msgget failed!\n");
+            return TD_FAILURE;
+        }
     }
 
     g_msg_proc_func = msg_proc_func;

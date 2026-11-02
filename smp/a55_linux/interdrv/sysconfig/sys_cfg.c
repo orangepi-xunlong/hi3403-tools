@@ -35,6 +35,9 @@
 #define VO_INTF_NAME_LEN 16
 
 #define SENSOR_NAME_HY_S0603 "hy_s0603"
+#define SENSOR_NAME_IMX219 "imx219"
+#define SENSOR_NAME_OV5647 "ov5647"
+#define SENSOR_NAME_SC4336 "sc4336"
 #define MIPI_AD "mipi_ad"
 
 static void *g_reg_crg_base = 0;
@@ -98,10 +101,10 @@ void write_reg32(unsigned long addr, unsigned long value, unsigned long mask)
 }
 
 static int g_chip = CHIP_SS928V100;
-static char g_sensor_list[SENSOR_LIST_CMDLINE_LEN] = "sns0=hy_s0603,sns1=hy_s0603,sns2=hy_s0603,sns3=hy_s0603";
+static char g_sensor_list[SENSOR_LIST_CMDLINE_LEN] = "sns0=imx219,sns1=imx219,sns2=imx219,sns3=imx219";
 static int g_vi_intf_type = VI_MIPI_RX_MODE;
-static char g_vi_sensor_name[SENSOR_NUM][SENSOR_NAME_LEN] = {SENSOR_NAME_HY_S0603, SENSOR_NAME_HY_S0603,
-                                                             SENSOR_NAME_HY_S0603, SENSOR_NAME_HY_S0603};
+static char g_vi_sensor_name[SENSOR_NUM][SENSOR_NAME_LEN] = {SENSOR_NAME_IMX219, SENSOR_NAME_IMX219,
+                                                             SENSOR_NAME_IMX219, SENSOR_NAME_IMX219};
 static int g_vo_intf_type = VO_MIPI_TX_MODE;
 /* bt.1120 bt.656 mipi_tx rgb_6bit rgb_8bit rgb_16bit rgb_18bit rgb_24bit */
 static char g_vo_intf[VO_INTF_NAME_LEN] = VO_INTF_NAME_MIPI_TX;
@@ -114,7 +117,7 @@ static int g_spi_en = 0;
 static int g_audio_en = 1;
 
 module_param_string(sensors, g_sensor_list, SENSOR_LIST_CMDLINE_LEN, 0600);
-MODULE_PARM_DESC(sensors, "sns0=hy_s0603,sns1=hy_s0603,sns2=hy_s0603,sns3=hy_s0603,sns4=hy_s0603");
+MODULE_PARM_DESC(sensors, "sns0=imx219,sns1=imx219,sns2=imx219,sns3=imx219,sns4=imx219");
 module_param_string(vo_intf, g_vo_intf, VO_INTF_NAME_LEN, 0600);
 module_param(g_hdmi_en, int, 0600);
 module_param(g_i2c_en, int, 0600);
@@ -350,6 +353,12 @@ static unsigned int parse_sensor_clock(const char *name, unsigned int name_len)
     /* get clock from sensor name. */
     if (strncmp(SENSOR_NAME_HY_S0603, name, len) == 0) {
         clock = 0xA001; /* 0xA001: 27MHz */
+    } else if (strncmp(SENSOR_NAME_OV5647, name, len) == 0) {
+        clock = 0xA001; /* 0xA001: 27MHz */
+    } else if (strncmp(SENSOR_NAME_IMX219, name, len) == 0) {
+        clock = 0x4011; /* 0x4010: 24MHz, bit0=1 enable clock */
+    } else if (strncmp(SENSOR_NAME_SC4336, name, len) == 0) {
+        clock = 0x4011; /* 0x4010: 24MHz, bit0=1 enable clock, same as imx219 */
     } else if (strncmp(MIPI_AD, name, len) == 0) {
         clock = 0x4010;
     } else {

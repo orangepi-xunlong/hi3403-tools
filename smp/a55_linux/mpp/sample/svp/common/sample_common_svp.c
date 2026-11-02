@@ -26,6 +26,7 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/ioctl.h>
 
 #include "ot_common.h"
 #include "ot_common_video.h"
@@ -1014,17 +1015,142 @@ static td_s32 sample_common_svp_npu_get_pic_size(ot_sample_svp_media_cfg *media_
 /*
  * function : Start Vi/Vpss/Vo
  */
+/* ---- camera route auto-detect (board wiring same as sample_vio:
+ * MIPI_RX0 = i2c3 lane0/2 divide_mode0, MIPI_RX1 = i2c0 lane4/6 divide_mode2) ---- */
+
+/* read one sensor register (16bit reg addr, 8bit value) over i2c */
+static td_bool sample_common_svp_i2c_read_reg(td_s32 bus, td_u8 slave_addr, td_u16 reg, td_u8 *val)
+{
+    td_char dev[16];
+    td_u8 buf[2];
+    td_s32 fd;
+    td_s32 ret;
+    td_s32 i;
+
+    (td_void)snprintf_s(dev, sizeof(dev), sizeof(dev) - 1, "/dev/i2c-%d", bus);
+    fd = open(dev, O_RDWR);
+    if (fd < 0) {
+        return TD_FALSE;
+    }
+    /* 0x0703: I2C_SLAVE, set the 7bit slave address; no answer means the slot is empty */
+    if (ioctl(fd, 0x0703, slave_addr) < 0) {
+        close(fd);
+        return TD_FALSE;
+    }
+    /* a just-stopped previous instance may leave the sensor busy for a short while */
+    buf[0] = (reg >> 8) & 0xff; /* 16bit big endian reg addr */
+    buf[1] = reg & 0xff;
+    for (i = 0; i < 3; i++) { /* 3: probe retries */
+        ret = write(fd, buf, 2);
+        if (ret == 2) {
+            ret = read(fd, val, 1); /* one byte read, hi35xx controllers do not support smbus quick write */
+            if (ret == 1) {
+                close(fd);
+                return TD_TRUE;
+            }
+        }
+        usleep(100 * 1000); /* 100ms between retries */
+    }
+    close(fd);
+
+    return TD_FALSE;
+}
+
+/* identify the sensor answering on this bus by its chip id (same as sample_vio) */
+static td_bool sample_common_svp_sensor_detect(td_s32 bus, sample_sns_type *sns_type)
+{
+    td_u8 id;
+    td_u8 id_lo;
+
+    /* sc4336: 7bit 0x30, chip id 0x9c42 at 0x3107/0x3108. the module has no
+     * on-board oscillator: its i2c answers only after MCLK is up, so a cold
+     * first probe legitimately misses it */
+    if (sample_common_svp_i2c_read_reg(bus, 0x30, 0x3107, &id) && id == 0x9c &&
+        sample_common_svp_i2c_read_reg(bus, 0x30, 0x3108, &id_lo) && id_lo == 0x42) {
+        *sns_type = SMARTSENS_SC4336_MIPI_4M_30FPS_10BIT;
+        return TD_TRUE;
+    }
+    /* imx219: 7bit 0x10, chip id 0x0219 at 0x0000/0x0001; on-module oscillator,
+     * answers even before this sample powers it */
+    if (sample_common_svp_i2c_read_reg(bus, 0x10, 0x0000, &id) && id == 0x02 &&
+        sample_common_svp_i2c_read_reg(bus, 0x10, 0x0001, &id_lo) && id_lo == 0x19) {
+        *sns_type = SONY_IMX219_MIPI_4M_30FPS_12BIT;
+        return TD_TRUE;
+    }
+
+    return TD_FALSE;
+}
+
+/* reroute the default (dev0/RX0-shaped) vi cfg to the detected camera route */
+static td_void sample_common_svp_apply_camera_route(sample_vi_cfg *vi_cfg, td_s32 route)
+{
+    if (route == 1) {
+        /* MIPI_RX1: devno=2, lane 4/6, divide mode 2, i2c0 */
+        vi_cfg->mipi_info.divide_mode = LANE_DIVIDE_MODE_2;
+        vi_cfg->mipi_info.mipi_dev = 2; /* combo dev 2 */
+        vi_cfg->mipi_info.combo_dev_attr.devno = 2;
+        vi_cfg->mipi_info.combo_dev_attr.mipi_attr.lane_id[0] = 4; /* MIPI_RX1_D4 */
+        vi_cfg->mipi_info.combo_dev_attr.mipi_attr.lane_id[1] = 6; /* MIPI_RX1_D6 */
+        vi_cfg->mipi_info.ext_data_type_attr.devno = 2;
+        vi_cfg->sns_info.bus_id = 0; /* i2c0 */
+        vi_cfg->sns_info.sns_clk_src = 1; /* SENSOR1_CLK: sc4336 has no on-module oscillator */
+        vi_cfg->sns_info.sns_rst_src = 1; /* SENSOR1_RSTN */
+        vi_cfg->dev_info.vi_dev = 2;
+        vi_cfg->bind_pipe.pipe_num = 1;
+        vi_cfg->bind_pipe.pipe_id[0] = 0; /* pipe_info[0] follows */
+        vi_cfg->grp_info.grp_num = 1;
+        vi_cfg->grp_info.fusion_grp[0] = 0;
+        vi_cfg->grp_info.fusion_grp_attr[0].pipe_id[0] = 0; /* grp refs pipe0 */
+        return;
+    }
+
+    /* MIPI_RX0: devno=0, lane 0/2, divide mode 0, i2c3 */
+    vi_cfg->mipi_info.divide_mode = LANE_DIVIDE_MODE_0;
+    vi_cfg->mipi_info.mipi_dev = 0; /* combo dev 0 */
+    vi_cfg->mipi_info.combo_dev_attr.devno = 0;
+    vi_cfg->mipi_info.combo_dev_attr.mipi_attr.lane_id[0] = 0; /* MIPI_RX0_D0 */
+    vi_cfg->mipi_info.combo_dev_attr.mipi_attr.lane_id[1] = 2; /* MIPI_RX0_D2 */
+    vi_cfg->mipi_info.ext_data_type_attr.devno = 0;
+    vi_cfg->sns_info.bus_id = 3; /* i2c3 */
+    vi_cfg->sns_info.sns_clk_src = 0;
+    vi_cfg->sns_info.sns_rst_src = 0;
+    vi_cfg->dev_info.vi_dev = 0;
+    vi_cfg->bind_pipe.pipe_num = 1;
+    vi_cfg->bind_pipe.pipe_id[0] = 0; /* pipe_info[0] follows */
+    vi_cfg->grp_info.grp_num = 1;
+    vi_cfg->grp_info.fusion_grp[0] = 0;
+    vi_cfg->grp_info.fusion_grp_attr[0].pipe_id[0] = 0; /* grp refs pipe0 */
+}
+
 td_s32 sample_common_svp_npu_start_vi_vpss_vo(sample_vi_cfg *vi_cfg, ot_sample_svp_media_cfg *media_cfg,
     sample_vo_cfg *vo_cfg)
 {
     td_s32 ret;
     const td_s32 vpss_grp_cnt = 1;
     sample_sns_type sns_type = SENSOR0_TYPE;
+    td_s32 camera_route = -1; /* -1: no known chip answered, keep the default cfg */
+    td_bool sensor_found;
+
+    /* the default cfg is RX0-shaped while the camera may sit on MIPI_RX1,
+     * so detect the actual wiring before filling pic_type/vi_cfg */
+    sensor_found = sample_common_svp_sensor_detect(3, &sns_type); /* i2c3 = MIPI_RX0 */
+    if (sensor_found) {
+        camera_route = 0;
+    } else if (sample_common_svp_sensor_detect(0, &sns_type)) { /* i2c0 = MIPI_RX1 */
+        camera_route = 1;
+    } else {
+        sns_type = SENSOR0_TYPE; /* fall back to the compile-time default */
+    }
+    printf("camera route: MIPI_RX%d, sensor %s\n", (camera_route < 0) ? 0 : camera_route,
+        sensor_found ? "detected by chip id" : "not detected (fallback)");
 
     ret = sample_common_svp_get_pic_type_by_sns_type(sns_type, media_cfg->pic_type, OT_SVP_MAX_VPSS_CHN_NUM);
     sample_svp_check_exps_return(ret != TD_SUCCESS, ret, SAMPLE_SVP_ERR_LEVEL_ERROR,
         "sample_common_svp_get_pic_type_by_sns_type failed!\n");
     sample_comm_vi_get_default_vi_cfg(sns_type, vi_cfg);
+    if (camera_route >= 0) {
+        sample_common_svp_apply_camera_route(vi_cfg, camera_route);
+    }
 
     ret = sample_common_svp_npu_get_pic_size(media_cfg);
     sample_svp_check_exps_return(ret != TD_SUCCESS, ret, SAMPLE_SVP_ERR_LEVEL_ERROR,

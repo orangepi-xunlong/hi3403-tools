@@ -575,8 +575,12 @@ retry:
     if (irq_node->irq_cnt == 0) {
         ret = osal_wait_event_interruptible(&(irq_node->irq_wait), ot_irq_wait_condition_callback, irq_node);
         if (ret != 0) {
-            ot_irq_trace("[%s,line:%d]osal_wait_event_interruptible return error:%d, irq: %d\n", OT_IRQ_PFX, __LINE__,
-                ret, para->irq_num);
+            /* 信号打断(-ERESTARTSYS)是预期行为，不打错误日志；返回 -EINTR 避免 VFS 层
+             * 自动重启本 ioctl(否则等待线程永远回不到用户态，只有 SIGKILL 才能终止，
+             * systemd 关机会卡满超时)，让线程回到用户态处理退出 */
+            if (ret == -ERESTARTSYS) {
+                return -EINTR;
+            }
             return ret;
         }
         if (irq_node->irq_cnt < 0) {
@@ -840,7 +844,6 @@ static void free_list(void)
         tmp = head->next;
 
         if (head->irq_attr.enable_flag) {
-            ot_irq_trace("unreg irq:%d, %s\n", head->irq_attr.irq_num, head->irq_attr.irq_name);
             osal_wait_destroy(&(head->irq_wait));
             unmap_int_reg(&(head->map_info));
             osal_free_irq(head->irq_attr.irq_num, head->irq_attr.dev);
@@ -853,7 +856,6 @@ static void free_list(void)
 
 static int ot_irq_release(void *private_data)
 {
-    ot_irq_trace("Enter ot_irq_release.\n");
     free_list();
     return 0;
 }

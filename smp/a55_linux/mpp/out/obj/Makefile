@@ -29,6 +29,7 @@ default:
 	@@echo -e "\e[0m"
 	@cd $(SDK_PATH)/mpp/component/securec; make -j
 	@cd $(SDK_PATH)/osal/$(OSTYPE)/kernel; make -j
+	@mkdir -p $(REL_DIR)/obj && cp $(TEMP_PATH)/osal/$(OSTYPE)/kernel/Module.symvers $(REL_DIR)/obj/Module_5_10.symvers
 	@cd $(SDK_PATH)/interdrv; make -j
 	@cd $(SDK_PATH)/interdrv/ot_irq; make -j
 	@cd $(SDK_PATH)/interdrv/ot_proc; make -j

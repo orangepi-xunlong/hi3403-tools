@@ -24,7 +24,7 @@ LOAD boot/start.o
                 0x0000000004012240                . = 0x4012240
                 0x0000000004012240                . = ALIGN (0x8)
 
-.text           0x0000000004012240     0xcee8
+.text           0x0000000004012240     0xcf78
                 0x0000000004012240                __text_start = .
  boot/start.o(.text)
  .text          0x0000000004012240      0x3d0 boot/start.o
@@ -187,191 +187,191 @@ LOAD boot/start.o
  *fill*         0x0000000004017778      0xb88 
                 0x0000000004018300                . = ALIGN (0x8)
  boot/main.o(.text)
- .text          0x0000000004018300     0x153c boot/main.o
-                0x0000000004018464                call_reset
-                0x000000000401848c                err_print
-                0x0000000004018514                __stack_chk_fail
-                0x0000000004018578                failure_process
-                0x0000000004018634                tee_img_verify_failure
-                0x0000000004018660                init_temperature
-                0x000000000401869c                init_hpm
-                0x00000000040186cc                get_random_num
-                0x00000000040186f0                stack_chk_guard_setup
-                0x0000000004018718                ddr_scramb_start
-                0x000000000401872c                main_entry
-                0x0000000004019758                secure_os_entry
+ .text          0x0000000004018300     0x15cc boot/main.o
+                0x0000000004018588                call_reset
+                0x00000000040185b0                err_print
+                0x0000000004018638                __stack_chk_fail
+                0x000000000401869c                failure_process
+                0x0000000004018758                tee_img_verify_failure
+                0x0000000004018784                init_temperature
+                0x00000000040187c0                init_hpm
+                0x00000000040187f0                get_random_num
+                0x0000000004018814                stack_chk_guard_setup
+                0x000000000401883c                ddr_scramb_start
+                0x0000000004018850                main_entry
+                0x00000000040197e8                secure_os_entry
  boot/checkup.o(.text)
- .text          0x000000000401983c      0xf58 boot/checkup.o
-                0x0000000004019ad8                set_key_slot
-                0x0000000004019b10                unset_key_slot
-                0x0000000004019b20                get_gsl_code_area_len
-                0x0000000004019b30                get_bootloader_unchecked_area_len
-                0x0000000004019b50                get_boot_image_int_ddr_addr
-                0x0000000004019b58                get_ddr_decrypt_bootloader_addr
-                0x0000000004019b78                get_boot_image_total_len
-                0x0000000004019bb0                handle_bootloader_key_area
-                0x0000000004019e3c                handle_bootloader_params_area
-                0x0000000004019fc4                handle_bootloader_code_area
-                0x000000000401a288                disable_sec_ddr_bypass
-                0x000000000401a28c                config_tee_img_non_sec_ddr
-                0x000000000401a2d4                config_key_area_sec_ddr
-                0x000000000401a2fc                config_tee_img_sec_ddr
-                0x000000000401a334                config_non_sec_ddr
-                0x000000000401a3a4                handle_tee_key_area
-                0x000000000401a4b4                handle_atf_area
-                0x000000000401a620                handle_tee_code_area
+ .text          0x00000000040198cc      0xf58 boot/checkup.o
+                0x0000000004019b68                set_key_slot
+                0x0000000004019ba0                unset_key_slot
+                0x0000000004019bb0                get_gsl_code_area_len
+                0x0000000004019bc0                get_bootloader_unchecked_area_len
+                0x0000000004019be0                get_boot_image_int_ddr_addr
+                0x0000000004019be8                get_ddr_decrypt_bootloader_addr
+                0x0000000004019c08                get_boot_image_total_len
+                0x0000000004019c40                handle_bootloader_key_area
+                0x0000000004019ecc                handle_bootloader_params_area
+                0x000000000401a054                handle_bootloader_code_area
+                0x000000000401a318                disable_sec_ddr_bypass
+                0x000000000401a31c                config_tee_img_non_sec_ddr
+                0x000000000401a364                config_key_area_sec_ddr
+                0x000000000401a38c                config_tee_img_sec_ddr
+                0x000000000401a3c4                config_non_sec_ddr
+                0x000000000401a434                handle_tee_key_area
+                0x000000000401a544                handle_atf_area
+                0x000000000401a6b0                handle_tee_code_area
  drivers/cipher/cipher.o(.text)
- .text          0x000000000401a794      0xdc8 drivers/cipher/cipher.o
-                0x000000000401aa18                drv_spacc_deinit
-                0x000000000401aa48                drv_spacc_release_cipher
-                0x000000000401aacc                do_structure
-                0x000000000401ac08                do_symc_dma_configuration
-                0x000000000401ad50                drv_spacc_decrypt
-                0x000000000401ada8                spacc_init
-                0x000000000401b008                spacc_deinit
-                0x000000000401b02c                calc_sha
-                0x000000000401b494                secure_authenticate
+ .text          0x000000000401a824      0xdc8 drivers/cipher/cipher.o
+                0x000000000401aaa8                drv_spacc_deinit
+                0x000000000401aad8                drv_spacc_release_cipher
+                0x000000000401ab5c                do_structure
+                0x000000000401ac98                do_symc_dma_configuration
+                0x000000000401ade0                drv_spacc_decrypt
+                0x000000000401ae38                spacc_init
+                0x000000000401b098                spacc_deinit
+                0x000000000401b0bc                calc_sha
+                0x000000000401b524                secure_authenticate
  drivers/uart/uart.o(.text)
- .text          0x000000000401b55c      0x698 drivers/uart/uart.o
-                0x000000000401b698                uart_init
-                0x000000000401b6cc                uart_deinit
-                0x000000000401b6e4                uart_reset
-                0x000000000401b700                uart_hand_head_frame
-                0x000000000401b790                copy_from_uart
+ .text          0x000000000401b5ec      0x698 drivers/uart/uart.o
+                0x000000000401b728                uart_init
+                0x000000000401b75c                uart_deinit
+                0x000000000401b774                uart_reset
+                0x000000000401b790                uart_hand_head_frame
+                0x000000000401b820                copy_from_uart
  drivers/uart/serial_pl011.o(.text)
- .text          0x000000000401bbf4       0xf4 drivers/uart/serial_pl011.o
-                0x000000000401bbf4                uart_port_init
-                0x000000000401bc04                serial_init
-                0x000000000401bc68                serial_deinit
-                0x000000000401bc84                serial_putc
-                0x000000000401bca4                serial_getc
-                0x000000000401bcd0                serial_tstc
+ .text          0x000000000401bc84       0xf4 drivers/uart/serial_pl011.o
+                0x000000000401bc84                uart_port_init
+                0x000000000401bc94                serial_init
+                0x000000000401bcf8                serial_deinit
+                0x000000000401bd14                serial_putc
+                0x000000000401bd34                serial_getc
+                0x000000000401bd60                serial_tstc
  drivers/emmc/emmc.o(.text)
- .text          0x000000000401bce8      0x5a0 drivers/emmc/emmc.o
-                0x000000000401bd18                mmc_pin_mux_config
-                0x000000000401bda0                mmc_muxctrl_config
-                0x000000000401be3c                is_bootmode
-                0x000000000401be54                mmc_get_hcs
-                0x000000000401be64                mmc_change_clock
-                0x000000000401bf44                mmc_init
-                0x000000000401c0d4                mmc_mb_read_pio
-                0x000000000401c238                mmc_read
-                0x000000000401c284                mmc_deinit
+ .text          0x000000000401bd78      0x5a0 drivers/emmc/emmc.o
+                0x000000000401bda8                mmc_pin_mux_config
+                0x000000000401be30                mmc_muxctrl_config
+                0x000000000401becc                is_bootmode
+                0x000000000401bee4                mmc_get_hcs
+                0x000000000401bef4                mmc_change_clock
+                0x000000000401bfd4                mmc_init
+                0x000000000401c164                mmc_mb_read_pio
+                0x000000000401c2c8                mmc_read
+                0x000000000401c314                mmc_deinit
  drivers/sdio/sdhci.o(.text)
- .text          0x000000000401c288      0x44c drivers/sdio/sdhci.o
-                0x000000000401c2d0                sdhci_check_int_status
-                0x000000000401c338                sdhci_init
-                0x000000000401c514                sdhci_deinit
-                0x000000000401c534                sdhci_start_boot
-                0x000000000401c5d0                sdhci_read_block_pio
-                0x000000000401c658                sdhci_read_boot_data
+ .text          0x000000000401c318      0x44c drivers/sdio/sdhci.o
+                0x000000000401c360                sdhci_check_int_status
+                0x000000000401c3c8                sdhci_init
+                0x000000000401c5a4                sdhci_deinit
+                0x000000000401c5c4                sdhci_start_boot
+                0x000000000401c660                sdhci_read_block_pio
+                0x000000000401c6e8                sdhci_read_boot_data
  drivers/tzasc/tzasc.o(.text)
- .text          0x000000000401c6d4       0xc4 drivers/tzasc/tzasc.o
-                0x000000000401c6d4                tzasc_bypass_disable
-                0x000000000401c6f4                tzasc_rgn_enable
-                0x000000000401c720                tzasc_set_rgn_map
-                0x000000000401c76c                tzasc_set_rgn_attr
+ .text          0x000000000401c764       0xc4 drivers/tzasc/tzasc.o
+                0x000000000401c764                tzasc_bypass_disable
+                0x000000000401c784                tzasc_rgn_enable
+                0x000000000401c7b0                tzasc_set_rgn_map
+                0x000000000401c7fc                tzasc_set_rgn_attr
  drivers/klad/hkl.o(.text)
- .text          0x000000000401c798      0x294 drivers/klad/hkl.o
-                0x000000000401c798                hkl_content_start
-                0x000000000401c944                hkl_com_lock
-                0x000000000401c9c4                hkl_com_unlock
+ .text          0x000000000401c828      0x294 drivers/klad/hkl.o
+                0x000000000401c828                hkl_content_start
+                0x000000000401c9d4                hkl_com_lock
+                0x000000000401ca54                hkl_com_unlock
  drivers/pke/drv_pke.o(.text)
- .text          0x000000000401ca2c      0x144 drivers/pke/drv_pke.o
-                0x000000000401ca2c                drv_rsa_verify_hash
+ .text          0x000000000401cabc      0x144 drivers/pke/drv_pke.o
+                0x000000000401cabc                drv_rsa_verify_hash
  drivers/pke/rsa_pad_pss.o(.text)
- .text          0x000000000401cb70      0x3cc drivers/pke/rsa_pad_pss.o
-                0x000000000401cb70                rsa_get_bit_num
-                0x000000000401cbd8                rsa_padding_check_pkcs1_pss
- .text          0x000000000401cf3c      0x19c drivers/libdrv.a(key_ctrl.o)
-                0x000000000401cf3c                kc_slot_unlock
-                0x000000000401cfbc                kc_slot_auto_lock
-                0x000000000401d090                kc_slot_is_lock
- .text          0x000000000401d0d8      0x264 drivers/libdrv.a(usb3_prot.o)
-                0x000000000401d0d8                usb3_bulk_out_transfer_cmd
-                0x000000000401d130                usb3_handle_protocol
-                0x000000000401d264                usb_tx_status_complete
-                0x000000000401d270                usb_deinit
-                0x000000000401d274                self_usb_check
-                0x000000000401d294                copy_from_usb
- .text          0x000000000401d33c      0xc6c drivers/libdrv.a(usb3_drv.o)
-                0x000000000401d378                usb3_rd32
-                0x000000000401d380                usb3_wr32
-                0x000000000401d388                usb3_is_host_mode
-                0x000000000401d398                pcd_epinit
-                0x000000000401d410                usb3_set_address
-                0x000000000401d428                usb3_set_tx_fifo_size
-                0x000000000401d450                usb3_set_rx_fifo_size
-                0x000000000401d460                usb3_resume_usb2_phy
-                0x000000000401d478                usb3_resume_usb3_phy
-                0x000000000401d490                usb3_accept_u1
-                0x000000000401d4a4                usb3_accept_u2
-                0x000000000401d4a8                usb3_u1_enabled
-                0x000000000401d4b8                usb3_u2_enabled
-                0x000000000401d4c8                handshake
-                0x000000000401d520                usb3_dep_cstall
-                0x000000000401d558                usb3_dep_sstall
-                0x000000000401d590                usb3_fill_desc
-                0x000000000401d5c0                usb3_dep_startnewcfg
-                0x000000000401d5fc                usb3_dep_cfg
-                0x000000000401d65c                usb3_dep_xfercfg
-                0x000000000401d69c                usb3_dep_startxfer
-                0x000000000401d704                usb3_dep_updatexfer
-                0x000000000401d740                usb3_enable_ep
-                0x000000000401d77c                usb3_dis_usb2_suspend
-                0x000000000401d7a8                usb3_ep0_activate
-                0x000000000401d844                usb3_ep_activate
-                0x000000000401d954                usb3_ep0_out_start
-                0x000000000401d990                usb3_core_dev_init
-                0x000000000401dac0                usb3_pcd_init
-                0x000000000401dae4                usb3_common_init
-                0x000000000401db04                usb3_init
-                0x000000000401db08                usb_vbus_on
-                0x000000000401db20                usb2_io_delay_init
-                0x000000000401db3c                usb2_otg_ram_clk_sel
-                0x000000000401db50                xvpv100_phy_config
-                0x000000000401dc80                usb_xvpv100_phy_ctrl_init
-                0x000000000401ddb8                usb_poll
-                0x000000000401ddcc                usb3_driver_init
-                0x000000000401df70                udc_disconnect
- .text          0x000000000401dfa8      0x23c drivers/libdrv.a(usb3_intr.o)
-                0x000000000401dfa8                ena_eventbuf_intr
-                0x000000000401dfd0                dis_eventbuf_intr
-                0x000000000401dff8                usb3_dis_flush_eventbuf_intr
-                0x000000000401e048                get_eventbuf_count
-                0x000000000401e064                update_eventbuf_count
-                0x000000000401e070                get_eventbuf_event
-                0x000000000401e094                usb3_init_eventbuf
-                0x000000000401e0ec                usb3_enable_device_interrupts
-                0x000000000401e128                usb3_handle_event
- .text          0x000000000401e1e4      0xd6c drivers/libdrv.a(usb3_pcd.o)
-                0x000000000401e240                usb3_get_out_ep
-                0x000000000401e254                usb3_get_in_ep
-                0x000000000401e268                usb3_get_ep_by_addr
-                0x000000000401e294                usb3_ep_clear_stall
-                0x000000000401e2a8                usb3_get_device_speed
-                0x000000000401e2dc                usb3_pcd_set_speed
-                0x000000000401e32c                usb3_ep_set_stall
-                0x000000000401e4b0                usb3_pcd_ep_enable
-                0x000000000401e4cc                usb3_os_get_trb
-                0x000000000401e500                usb3_ep0_start_transfer
-                0x000000000401e5fc                usb3_ep_start_transfer
-                0x000000000401e6c8                usb3_bulk_out_transfer
-                0x000000000401e6ec                usb3_do_setup
-                0x000000000401ebb0                usb3_bulk_out_continue_transfer
-                0x000000000401ebb8                usb3_bulk_in_transfer
-                0x000000000401ec28                usb3_handle_ep0_in_data
-                0x000000000401ecf4                usb3_handle_ep0_out_data
-                0x000000000401edbc                usb3_handle_ep0
-                0x000000000401ee4c                usb3_os_handle_ep0
-                0x000000000401ee64                usb3_request_done
-                0x000000000401ee98                usb3_ep_complete_request
- .text          0x000000000401ef50      0x1d8 drivers/libdrv.a(usb3_pcd_intr.o)
-                0x000000000401ef50                usb3_handle_ep_intr
-                0x000000000401f008                usb3_handle_dev_intr
+ .text          0x000000000401cc00      0x3cc drivers/pke/rsa_pad_pss.o
+                0x000000000401cc00                rsa_get_bit_num
+                0x000000000401cc68                rsa_padding_check_pkcs1_pss
+ .text          0x000000000401cfcc      0x19c drivers/libdrv.a(key_ctrl.o)
+                0x000000000401cfcc                kc_slot_unlock
+                0x000000000401d04c                kc_slot_auto_lock
+                0x000000000401d120                kc_slot_is_lock
+ .text          0x000000000401d168      0x264 drivers/libdrv.a(usb3_prot.o)
+                0x000000000401d168                usb3_bulk_out_transfer_cmd
+                0x000000000401d1c0                usb3_handle_protocol
+                0x000000000401d2f4                usb_tx_status_complete
+                0x000000000401d300                usb_deinit
+                0x000000000401d304                self_usb_check
+                0x000000000401d324                copy_from_usb
+ .text          0x000000000401d3cc      0xc6c drivers/libdrv.a(usb3_drv.o)
+                0x000000000401d408                usb3_rd32
+                0x000000000401d410                usb3_wr32
+                0x000000000401d418                usb3_is_host_mode
+                0x000000000401d428                pcd_epinit
+                0x000000000401d4a0                usb3_set_address
+                0x000000000401d4b8                usb3_set_tx_fifo_size
+                0x000000000401d4e0                usb3_set_rx_fifo_size
+                0x000000000401d4f0                usb3_resume_usb2_phy
+                0x000000000401d508                usb3_resume_usb3_phy
+                0x000000000401d520                usb3_accept_u1
+                0x000000000401d534                usb3_accept_u2
+                0x000000000401d538                usb3_u1_enabled
+                0x000000000401d548                usb3_u2_enabled
+                0x000000000401d558                handshake
+                0x000000000401d5b0                usb3_dep_cstall
+                0x000000000401d5e8                usb3_dep_sstall
+                0x000000000401d620                usb3_fill_desc
+                0x000000000401d650                usb3_dep_startnewcfg
+                0x000000000401d68c                usb3_dep_cfg
+                0x000000000401d6ec                usb3_dep_xfercfg
+                0x000000000401d72c                usb3_dep_startxfer
+                0x000000000401d794                usb3_dep_updatexfer
+                0x000000000401d7d0                usb3_enable_ep
+                0x000000000401d80c                usb3_dis_usb2_suspend
+                0x000000000401d838                usb3_ep0_activate
+                0x000000000401d8d4                usb3_ep_activate
+                0x000000000401d9e4                usb3_ep0_out_start
+                0x000000000401da20                usb3_core_dev_init
+                0x000000000401db50                usb3_pcd_init
+                0x000000000401db74                usb3_common_init
+                0x000000000401db94                usb3_init
+                0x000000000401db98                usb_vbus_on
+                0x000000000401dbb0                usb2_io_delay_init
+                0x000000000401dbcc                usb2_otg_ram_clk_sel
+                0x000000000401dbe0                xvpv100_phy_config
+                0x000000000401dd10                usb_xvpv100_phy_ctrl_init
+                0x000000000401de48                usb_poll
+                0x000000000401de5c                usb3_driver_init
+                0x000000000401e000                udc_disconnect
+ .text          0x000000000401e038      0x23c drivers/libdrv.a(usb3_intr.o)
+                0x000000000401e038                ena_eventbuf_intr
+                0x000000000401e060                dis_eventbuf_intr
+                0x000000000401e088                usb3_dis_flush_eventbuf_intr
+                0x000000000401e0d8                get_eventbuf_count
+                0x000000000401e0f4                update_eventbuf_count
+                0x000000000401e100                get_eventbuf_event
+                0x000000000401e124                usb3_init_eventbuf
+                0x000000000401e17c                usb3_enable_device_interrupts
+                0x000000000401e1b8                usb3_handle_event
+ .text          0x000000000401e274      0xd6c drivers/libdrv.a(usb3_pcd.o)
+                0x000000000401e2d0                usb3_get_out_ep
+                0x000000000401e2e4                usb3_get_in_ep
+                0x000000000401e2f8                usb3_get_ep_by_addr
+                0x000000000401e324                usb3_ep_clear_stall
+                0x000000000401e338                usb3_get_device_speed
+                0x000000000401e36c                usb3_pcd_set_speed
+                0x000000000401e3bc                usb3_ep_set_stall
+                0x000000000401e540                usb3_pcd_ep_enable
+                0x000000000401e55c                usb3_os_get_trb
+                0x000000000401e590                usb3_ep0_start_transfer
+                0x000000000401e68c                usb3_ep_start_transfer
+                0x000000000401e758                usb3_bulk_out_transfer
+                0x000000000401e77c                usb3_do_setup
+                0x000000000401ec40                usb3_bulk_out_continue_transfer
+                0x000000000401ec48                usb3_bulk_in_transfer
+                0x000000000401ecb8                usb3_handle_ep0_in_data
+                0x000000000401ed84                usb3_handle_ep0_out_data
+                0x000000000401ee4c                usb3_handle_ep0
+                0x000000000401eedc                usb3_os_handle_ep0
+                0x000000000401eef4                usb3_request_done
+                0x000000000401ef28                usb3_ep_complete_request
+ .text          0x000000000401efe0      0x1d8 drivers/libdrv.a(usb3_pcd_intr.o)
+                0x000000000401efe0                usb3_handle_ep_intr
+                0x000000000401f098                usb3_handle_dev_intr
 
-.iplt           0x000000000401f128        0x0
- .iplt          0x000000000401f128        0x0 boot/checkup.o
+.iplt           0x000000000401f1b8        0x0
+ .iplt          0x000000000401f1b8        0x0 boot/checkup.o
 
 .vectors        0x000000000401f800      0x480
  .vectors       0x000000000401f800      0x480 boot/start.o

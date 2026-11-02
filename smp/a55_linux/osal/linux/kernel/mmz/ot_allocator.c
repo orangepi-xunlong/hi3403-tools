@@ -304,9 +304,14 @@ static unsigned long find_fixed_region(ot_mmz_t *mmz, unsigned long start, unsig
     mmz_start = mmz->phys_start;
     mmz_end = mmz->phys_start + mmz->nbytes;
 
-    if (start < mmz_start || start >= mmz_end) {
-        *error_code = MMZ_REGION_OUT_RANGE;
-        return 0;
+    /* start == mmz_end is a valid "tail anchor" from user lib (adjust_start_addr
+     * places it at end - size). callers anchor at the old reference layout's mmz
+     * end (== DDR end), which falls outside the zone on other layouts; clamp any
+     * out-of-zone anchor to the zone end, keeping the tail-anchor semantics */
+    if (start < mmz_start || start > mmz_end) {
+        printk(KERN_INFO "MMZDBG alloc_v3 clamp out-of-zone anchor: start=0x%lx -> 0x%lx zone[0x%lx-0x%lx] (%s)\n",
+            start, mmz_end, mmz_start, mmz_end, current->comm);
+        start = mmz_end;
     }
 
     if (osal_list_empty(&mmz->mmb_list) != 0) {

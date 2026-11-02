@@ -33,6 +33,22 @@
 #include "../drivers/usb3/usb3.h"
 #include "../drivers/emmc/emmc.h"
 
+/*
+ * DDR chip select, compile time:
+ *   0 - HG4XB04G (default). The unified table boots both the 4GB and
+ *       the 8GB boards; the flow is the stock one, nothing added.
+ *   1 - Samsung K4UBE3D4AB-MGCL 8GB. Before ddr init the samsung table
+ *       is rebuilt from the unified one plus the deltas in
+ *       ddr_samsung_delta.h into a spare sram window, and init reads
+ *       it from there. Build the samsung image with -DDDR_SAMSUNG_8G=1.
+ */
+#ifndef DDR_SAMSUNG_8G
+#define DDR_SAMSUNG_8G 0
+#endif
+#if DDR_SAMSUNG_8G
+#include "ddr_samsung_delta.h"
+#endif
+
 /* The flag for auto update. 1:enable; 0:disable */
 /* Note: The CONFIG_AUTO_SD_UPDATE and CONFIG_TOOLPLATFORM_USB_UPDATE cannot be set to 1 at the same time.
    Otherwise, the GSL image maybe exceed the maximum value, which causes the system startup failure.*/
@@ -193,6 +209,9 @@ static void configure_ddr_parameters(void)
 	gsl_code_area_len = get_gsl_code_area_len();
 	tables_base = (uint32_t)(VENDOR_ROOT_PUBLIC_KEY_ADDR + BOOTLOADER_CFG_PARAMS_OFFSET +
 				 gsl_code_area_len);
+#if DDR_SAMSUNG_8G
+	tables_base = samsung_table_stage(tables_base);
+#endif
 	init_registers(tables_base, 0);
 }
 
@@ -733,11 +752,53 @@ static void clear_backup_image_flag_and_offset_times(void)
 		return;
 }
 
+/*
+ * The unified DDR config table always carries the 8GB row map (RNKVOL row
+ * width 17). On boards populated with 16Gb dies the top row bit (system
+ * bit32) is not connected, so an access to 0x140000000 aliases onto
+ * 0x40000000. Probe that alias after training and shrink the DMC address
+ * map to the 4GB row map on such boards, so the DMC/QOS maps always match
+ * the real chips and no alias window stays active at runtime. Training
+ * only tunes per-byte-lane analog parameters and is unaffected by the
+ * address map, so rewriting RNKVOL here is safe; set_qosbuf_cfg()
+ * re-syncs the QOS side copies afterwards. Nothing lives in DDR yet at
+ * this point, so the probe write cannot clobber live data.
+ */
+#define DMC_RNKVOL_ROW_16GB	0x152	/* row 16bit, col 10bit, bank 8 */
+
+static void ddr_capacity_adapt(void)
+{
+	volatile unsigned int *high = (volatile unsigned int *)(unsigned long)0x140000000ULL;
+	volatile unsigned int *low = (volatile unsigned int *)(unsigned long)0x40000000ULL;
+	unsigned int orig_h, orig_l;
+
+	orig_h = *high;
+	orig_l = *low;
+	*high = 0xa5a5a5a5;
+
+	if (*low != orig_l) {
+		/* aliased: 16Gb dies, shrink to the 4GB row map */
+		*low = orig_l;
+		writel(DMC_RNKVOL_ROW_16GB, CH0_DMC_CFG_RNKVOL_0);
+		writel(DMC_RNKVOL_ROW_16GB, CH0_DMC_CFG_RNKVOL_1);
+		writel(DMC_RNKVOL_ROW_16GB, CH1_DMC_CFG_RNKVOL_0);
+		writel(DMC_RNKVOL_ROW_16GB, CH1_DMC_CFG_RNKVOL_1);
+		writel(DMC_RNKVOL_ROW_16GB, CH2_DMC_CFG_RNKVOL_0);
+		writel(DMC_RNKVOL_ROW_16GB, CH2_DMC_CFG_RNKVOL_1);
+		writel(DMC_RNKVOL_ROW_16GB, CH3_DMC_CFG_RNKVOL_0);
+		writel(DMC_RNKVOL_ROW_16GB, CH3_DMC_CFG_RNKVOL_1);
+		set_qosbuf_cfg();
+	} else {
+		*high = orig_h; /* real memory: undo the probe write */
+	}
+}
+
 static int system_init()
 {
 	configure_ddr_parameters();
 	svb_voltage_change();
 	ddr_training();
+	ddr_capacity_adapt();
 	ddr_debug();
 #ifdef DDR_SCRAMB_ENABLE
 	ddr_scrambling();

@@ -709,6 +709,14 @@ td_s32 sample_inner_codec_cfg_audio(ot_audio_sample_rate sample_rate)
     }
 #endif
 
+    /* 默认把 codec 输出音量拉到最大（范围 [-121,6]dB，左右声道同时生效） */
+    int acodec_output_vol = 6; /* 6dB: max */
+    ret = OSAL_IOCTL(fd_acodec, OT_ACODEC_SET_OUTPUT_VOLUME, &acodec_output_vol);
+    if (ret != TD_SUCCESS) {
+        printf("%s: set acodec output volume failed\n", __FUNCTION__);
+        goto cfg_fail;
+    }
+
     printf("set inner audio codec ok: sample_rate = %d.\n", sample_rate);
 
 cfg_fail:
@@ -1667,6 +1675,12 @@ td_s32 sample_comm_audio_start_ao(ot_audio_dev ao_dev_id, td_u32 ao_chn_cnt, ot_
     if (ret != TD_SUCCESS) {
         printf("%s: ss_mpi_ao_enable_chn(%d) failed with %#x!\n", __FUNCTION__, i, ret);
         return TD_FAILURE;
+    }
+
+    /* 默认把 AO 数字音量拉到最大（有效范围 [-121,6]dB，6 为最大） */
+    ret = ss_mpi_ao_set_volume(ao_dev_id, 6); /* 6dB: max */
+    if (ret != TD_SUCCESS) {
+        printf("%s: ss_mpi_ao_set_volume(%d) failed with %#x!\n", __FUNCTION__, ao_dev_id, ret);
     }
 
     return TD_SUCCESS;

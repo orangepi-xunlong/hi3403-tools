@@ -29,6 +29,7 @@ static sample_svp_npu_model_info g_svp_npu_model[SAMPLE_SVP_NPU_MAX_MODEL_NUM] =
 static td_s32 sample_svp_npu_get_model_base_info(td_u32 model_index)
 {
     svp_acl_error ret;
+    td_s32 i;
 
     g_svp_npu_model[model_index].input_num = svp_acl_mdl_get_num_inputs(g_svp_npu_model[model_index].model_desc);
     sample_svp_check_exps_return(g_svp_npu_model[model_index].input_num < SAMPLE_SVP_NPU_EXTRA_INPUT_NUM + 1,
@@ -42,6 +43,22 @@ static td_s32 sample_svp_npu_get_model_base_info(td_u32 model_index)
         SVP_ACL_DYNAMIC_TENSOR_NAME, &g_svp_npu_model[model_index].dynamic_batch_idx);
     sample_svp_check_exps_return(ret != SVP_ACL_SUCCESS, TD_FAILURE, SAMPLE_SVP_ERR_LEVEL_ERROR,
         "get dynamic batch idx failed, model id is %u, error code is %d!\n", model_index, ret);
+
+    /* 打印输入维度与数据类型，便于确认模型口径（INT8/FP16、输入分辨率） */
+    for (i = 0; i < (td_s32)g_svp_npu_model[model_index].input_num; i++) {
+        svp_acl_mdl_io_dims dims = {0};
+        svp_acl_data_type dtype;
+        td_s32 d;
+
+        ret = svp_acl_mdl_get_input_dims(g_svp_npu_model[model_index].model_desc, i, &dims);
+        sample_svp_check_exps_return(ret != SVP_ACL_SUCCESS, TD_FAILURE, SAMPLE_SVP_ERR_LEVEL_ERROR,
+            "get %d-th input dims failed!\n", i);
+        dtype = svp_acl_mdl_get_input_data_type(g_svp_npu_model[model_index].model_desc, i);
+        for (d = 0; d < (td_s32)dims.dim_count; d++) {
+            printf("%s%ld", (d == 0) ? "" : ",", (long)dims.dims[d]);
+        }
+        printf("], dtype=0x%x\n", (unsigned)dtype);
+    }
 
     return TD_SUCCESS;
 }
@@ -771,6 +788,18 @@ td_void sample_common_svp_npu_output_classification_result(const sample_svp_npu_
     }
 
     sample_svp_trace_info("output data success!\n");
+}
+
+td_s32 sample_common_svp_npu_get_real_input_num(td_u32 model_idx, td_u32 *real_input_num)
+{
+    sample_svp_check_exps_return(real_input_num == TD_NULL, TD_FAILURE,
+        SAMPLE_SVP_ERR_LEVEL_ERROR, "real_input_num is NULL!\n");
+    sample_svp_check_exps_return(model_idx >= SAMPLE_SVP_NPU_MAX_MODEL_NUM, TD_FAILURE,
+        SAMPLE_SVP_ERR_LEVEL_ERROR, "model_idx is invalid!\n");
+    sample_svp_check_exps_return(g_svp_npu_model[model_idx].is_load_flag != TD_TRUE, TD_FAILURE,
+        SAMPLE_SVP_ERR_LEVEL_ERROR, "model %u not loaded!\n", model_idx);
+    *real_input_num = (td_u32)(g_svp_npu_model[model_idx].input_num - SAMPLE_SVP_NPU_EXTRA_INPUT_NUM);
+    return TD_SUCCESS;
 }
 
 td_s32 sample_common_svp_npu_set_dynamic_batch(const sample_svp_npu_task_info *task)

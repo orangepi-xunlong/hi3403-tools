@@ -53,6 +53,8 @@ static ot_isp_sns_type g_sns_type[OT_VI_MAX_PIPE_NUM] = {(ot_isp_sns_type)SNS_TY
 static pthread_t g_isp_pid[OT_VI_MAX_DEV_NUM] = {0};
 
 extern ot_isp_sns_obj g_sns_hy_s0603_obj;
+extern ot_isp_sns_obj g_sns_imx219_obj;
+extern ot_isp_sns_obj g_sns_sc4336_obj;
 
 /* IspPub attr */
 static ot_isp_pub_attr g_isp_pub_attr_hy_s0603_mipi_8m_30fps = {
@@ -85,6 +87,38 @@ static ot_isp_pub_attr g_isp_pub_attr_hy_s0603_mipi_8m_30fps_wdr2to1 = {
     },
 };
 
+/* imx219 4M 12bit linear: bayer RGGB, no OB region */
+static ot_isp_pub_attr g_isp_pub_attr_sony_imx219_mipi_4m_30fps = {
+    {0, 0, 3280, 2464},
+    {3280, 2464},
+    30,
+    OT_ISP_BAYER_RGGB,
+    OT_WDR_MODE_NONE,
+    0,
+    0,
+    0,
+    {
+        0,
+        {0, 0, 3280, 2464},
+    },
+};
+
+/* sc4336 4M 10bit linear: bayer BGGR (no mirror/flip), no OB region */
+static ot_isp_pub_attr g_isp_pub_attr_smartsens_sc4336_mipi_4m_30fps = {
+    {0, 0, 2560, 1440},
+    {2560, 1440},
+    30,
+    OT_ISP_BAYER_BGGR,
+    OT_WDR_MODE_NONE,
+    0,
+    0,
+    0,
+    {
+        0,
+        {0, 0, 2560, 1440},
+    },
+};
+
 td_s32 sample_comm_isp_get_pub_attr_by_sns(sample_sns_type sns_type, ot_isp_pub_attr *pub_attr)
 {
     switch (sns_type) {
@@ -95,6 +129,14 @@ td_s32 sample_comm_isp_get_pub_attr_by_sns(sample_sns_type sns_type, ot_isp_pub_
         case HY_S0603_MIPI_8M_30FPS_10BIT_WDR2TO1:
             (td_void)memcpy_s(pub_attr, sizeof(ot_isp_pub_attr),
                 &g_isp_pub_attr_hy_s0603_mipi_8m_30fps_wdr2to1, sizeof(ot_isp_pub_attr));
+            break;
+        case SONY_IMX219_MIPI_4M_30FPS_12BIT:
+            (td_void)memcpy_s(pub_attr, sizeof(ot_isp_pub_attr),
+                &g_isp_pub_attr_sony_imx219_mipi_4m_30fps, sizeof(ot_isp_pub_attr));
+            break;
+        case SMARTSENS_SC4336_MIPI_4M_30FPS_10BIT:
+            (td_void)memcpy_s(pub_attr, sizeof(ot_isp_pub_attr),
+                &g_isp_pub_attr_smartsens_sc4336_mipi_4m_30fps, sizeof(ot_isp_pub_attr));
             break;
         default:
             (td_void)memcpy_s(pub_attr, sizeof(ot_isp_pub_attr),
@@ -111,6 +153,10 @@ ot_isp_sns_obj *sample_comm_isp_get_sns_obj(sample_sns_type sns_type)
         case HY_S0603_MIPI_8M_30FPS_12BIT:
         case HY_S0603_MIPI_8M_30FPS_10BIT_WDR2TO1:
             return &g_sns_hy_s0603_obj;
+        case SONY_IMX219_MIPI_4M_30FPS_12BIT:
+            return &g_sns_imx219_obj;
+        case SMARTSENS_SC4336_MIPI_4M_30FPS_10BIT:
+            return &g_sns_sc4336_obj;
         default:
             return TD_NULL;
     }

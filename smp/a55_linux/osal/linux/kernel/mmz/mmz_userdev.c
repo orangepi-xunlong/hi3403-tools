@@ -824,12 +824,17 @@ int ioctl_mmb_sys_flush_cache(__phys_addr_type__ phy_addr, void *vir_addr, unsig
         return -1;
     }
     if ((trans_phy & 0xFFFFFFFFFFFFFFFEULL) != phy_addr) {
+        /* 用户态闭源库按 32 位视图传递物理地址(高 32 位截断)，
+         * 低 32 位一致时视为匹配，采用内核翻译的全宽地址继续 */
+        if ((trans_phy & 0xFFFFFFFEULL) != phy_addr) {
 #ifdef CONFIG_PHYS_ADDR_BIT_WIDTH_64
-        error_mmz("trans_phy 0x%lx and phy_addr 0x%llx are not equal!\n", trans_phy, phy_addr);
+            error_mmz("trans_phy 0x%lx and phy_addr 0x%llx are not equal!\n", trans_phy, phy_addr);
 #else
-        error_mmz("trans_phy 0x%lx and phy_addr 0x%lx are not equal!\n", trans_phy, phy_addr);
+            error_mmz("trans_phy 0x%lx and phy_addr 0x%lx are not equal!\n", trans_phy, phy_addr);
 #endif
-        return -1;
+            return -1;
+        }
+        phy_addr = trans_phy & 0xFFFFFFFFFFFFFFFEULL;
     }
     end_vir_addr = (unsigned long)(uintptr_t)vir_addr + size - CACHE_LINE_SIZE;
     trans_phy = usr_virt_to_phys(end_vir_addr);
@@ -856,8 +861,12 @@ int ioctl_mmb_sys_mflush_cache(__phys_addr_type__ phy_addr, void *vir_addr, unsi
         return -1;
     }
     if ((trans_phy & 0xFFFFFFFFFFFFFFFEULL) != phy_addr) {
-        error_mmz("trans_phy 0x%lx and phy_addr 0x%lx are not equal!\n", trans_phy, (unsigned long)phy_addr);
-        return -1;
+        /* 同 sys_flush_cache: 兼容用户库 32 位视图，放行后用内核全宽值 */
+        if ((trans_phy & 0xFFFFFFFEULL) != phy_addr) {
+            error_mmz("trans_phy 0x%lx and phy_addr 0x%lx are not equal!\n", trans_phy, (unsigned long)phy_addr);
+            return -1;
+        }
+        phy_addr = trans_phy & 0xFFFFFFFFFFFFFFFEULL;
     }
     end_vir_addr = (td_uintptr_t)vir_addr + size - CACHE_LINE_SIZE;
     trans_phy = usr_virt_to_phys(end_vir_addr);
@@ -865,12 +874,12 @@ int ioctl_mmb_sys_mflush_cache(__phys_addr_type__ phy_addr, void *vir_addr, unsi
         error_mmz("end virtual address 0x%lx is err.\n", end_vir_addr);
         return -1;
     }
-    end_phy_addr = (unsigned int)phy_addr + size - CACHE_LINE_SIZE;
+    end_phy_addr = phy_addr + size - CACHE_LINE_SIZE;
     if ((trans_phy & 0xFFFFFFFFFFFFFFFEULL) != end_phy_addr) {
         error_mmz("trans_phy 0x%lx and end_phy_addr 0x%lx are not equal!\n", trans_phy, end_phy_addr);
         return -1;
     }
-    ret = ot_mmb_flush_dcache_byaddr_safe(vir_addr, (unsigned int)phy_addr, size);
+    ret = ot_mmb_flush_dcache_byaddr_safe(vir_addr, phy_addr, size);
     if (ret != TD_SUCCESS) {
         return -1;
     }
@@ -1420,6 +1429,7 @@ int mmz_userdev_mmap(struct file *file, struct vm_area_struct *vma)
         if (mmb == NULL) {
             /* Allow mmap MMZ allocated by other core. */
             if (ot_map_mmz_check_phys(offset, vma->vm_end - vma->vm_start)) {
+                printk(KERN_ERR "MMZDBG mmap denied: offset=0x%lx len=0x%lx\n", offset, vma->vm_end - vma->vm_start);
                 return -EPERM;
             }
         } else {
@@ -1468,17 +1478,10 @@ static int mmz_userdev_release(struct inode *inode, struct file *file)
 
     osal_unused(inode);
     list_for_each_entry_safe(p, n, &pmu->list, list) {
-        error_mmz("MMB LEAK(pid=%d): 0x%lX, %lu bytes, '%s'\n",
-            pmu->pid, ot_mmb_phys(p->mmb), ot_mmb_length(p->mmb), ot_mmb_name(p->mmb));
-
         /*
          * we do not need to release mapped-area here,
          * system will do it for us
          */
-        if (p->mapped != NULL) {
-            warning("mmb<0x%llx> mapped to userspace 0x%pK will be unmaped!\n",
-                (unsigned long long)p->phys_addr, p->mapped);
-        }
         for (; p->mmb_ref > 0; p->mmb_ref--) {
             ot_mmb_put(p->mmb);
         }

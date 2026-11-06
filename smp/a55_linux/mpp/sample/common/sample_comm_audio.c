@@ -47,6 +47,8 @@
 
 #define AUDIO_MICIN_GAIN_OPEN 1             /* should be 1 when micin */
 
+td_s32 g_sample_acodec_input_vol = 39; /* acodec mic input volume dB, range [-78,80]; default 39 (analog gain only) */
+
 static ot_aac_type g_aac_type = OT_AAC_TYPE_AACLC;
 static ot_aac_bps g_aac_bps = OT_AAC_BPS_96K;
 static ot_aac_transport_type g_aac_transport_type = OT_AAC_TRANSPORT_TYPE_ADTS;
@@ -701,7 +703,7 @@ td_s32 sample_inner_codec_cfg_audio(ot_audio_sample_rate sample_rate)
      */
     int acodec_input_vol;
 
-    acodec_input_vol = 50; /* 50dB: recommended range [20,50] max, analog gain only */
+    acodec_input_vol = g_sample_acodec_input_vol;
     ret = OSAL_IOCTL(fd_acodec,  OT_ACODEC_SET_INPUT_VOLUME, &acodec_input_vol);
     if (ret != TD_SUCCESS) {
         printf("%s: set acodec micin volume failed\n", __FUNCTION__);

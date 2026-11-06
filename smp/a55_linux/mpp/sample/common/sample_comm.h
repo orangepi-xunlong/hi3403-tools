@@ -802,6 +802,7 @@ td_s32 sample_comm_audio_stop_aenc(td_u32 aenc_chn_cnt);
 td_s32 sample_comm_audio_start_adec(td_u32 adec_chn_cnt, ot_payload_type type);
 td_s32 sample_comm_audio_stop_adec(ot_adec_chn ad_chn);
 td_s32 sample_comm_audio_cfg_acodec(const ot_aio_attr *aio_attr);
+extern td_s32 g_sample_acodec_input_vol; /* acodec mic input volume dB, range [-78,80], default 39 */
 
 td_s32 sample_comm_vdec_init_vb_pool(td_u32 chn_num, sample_vdec_attr *past_sample_vdec, td_u32 arr_len);
 td_void sample_comm_vdec_exit_vb_pool(td_void);

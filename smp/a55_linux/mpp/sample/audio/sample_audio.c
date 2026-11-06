@@ -1915,6 +1915,9 @@ td_void sample_audio_usage(td_void)
     printf("\t5:  start AI to AO(sys_chn) loop\n");
     printf("\t6:  start AI, then send to resample, save it\n");
     printf("\t7:  read pcm file(res_chn0.pcm from case 6), then send AO\n");
+    printf("\n\toptional: ./sample_audio <index> <mic_vol>\n");
+    printf("\tmic_vol: acodec mic input volume in dB, range [-78, 80], default 39\n");
+    printf("\t[20, 50] adjusts analog gain only (lowest noise); above 50 adds digital gain\n");
 }
 
 /* function : to process abnormal case */
@@ -1981,7 +1984,7 @@ td_s32 main(int argc, char *argv[])
     ot_vb_cfg vb_conf;
     td_u32 index;
 
-    if (argc != 2) {  /* 2:argv num */
+    if ((argc != 2) && (argc != 3)) { /* 2/3:argv num */
         sample_audio_usage();
         return TD_FAILURE;
     }
@@ -1998,6 +2001,16 @@ td_s32 main(int argc, char *argv[])
     }
 
     index = atoi(argv[1]);
+
+    if (argc == 3) { /* 3:mic_vol given */
+        td_s32 mic_vol = atoi(argv[2]);
+        if ((mic_vol < -78) || (mic_vol > 80)) {
+            printf("\nmic_vol %d out of range [-78, 80]!\n", mic_vol);
+            sample_audio_usage();
+            return TD_FAILURE;
+        }
+        g_sample_acodec_input_vol = mic_vol;
+    }
 
     sample_sys_signal(&sample_audio_handle_sig);
 

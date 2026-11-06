@@ -45,7 +45,7 @@
 #define AUDIO_ADPCM_TYPE OT_ADPCM_TYPE_DVI4 /* ADPCM_TYPE_IMA, ADPCM_TYPE_DVI4 */
 #define G726_BPS OT_MEDIA_G726_40K          /* MEDIA_G726_16K, MEDIA_G726_24K ... */
 
-#define AUDIO_MICIN_GAIN_OPEN 0             /* should be 1 when micin */
+#define AUDIO_MICIN_GAIN_OPEN 1             /* should be 1 when micin */
 
 static ot_aac_type g_aac_type = OT_AAC_TYPE_AACLC;
 static ot_aac_bps g_aac_bps = OT_AAC_BPS_96K;
@@ -701,7 +701,7 @@ td_s32 sample_inner_codec_cfg_audio(ot_audio_sample_rate sample_rate)
      */
     int acodec_input_vol;
 
-    acodec_input_vol = 30; /* 30dB */
+    acodec_input_vol = 50; /* 50dB: recommended range [20,50] max, analog gain only */
     ret = OSAL_IOCTL(fd_acodec,  OT_ACODEC_SET_INPUT_VOLUME, &acodec_input_vol);
     if (ret != TD_SUCCESS) {
         printf("%s: set acodec micin volume failed\n", __FUNCTION__);
